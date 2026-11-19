@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { fetchStockDaily, fetchStockIntraday } from '../../api/client'
 import { extractErrorMessage, formatDateTime } from '../../lib/format'
 import type { StockDailySnapshot, StockIntradaySnapshot } from '../../types'
@@ -12,11 +12,13 @@ import { StockIntradayChart } from './StockIntradayChart'
 type ChartKind = 'intraday' | 'daily'
 type ChartData = { kind: 'intraday'; data: StockIntradaySnapshot } | { kind: 'daily'; data: StockDailySnapshot }
 
-export function StockKlineButton({ symbol, name, tradeDate }: {
+export interface StockKlineSelection {
   symbol: string
   name: string
   tradeDate: string
-}) {
+}
+
+export function StockKlineButton({ symbol, name, tradeDate }: StockKlineSelection) {
   const [open, setOpen] = useState(false)
 
   return <>
@@ -25,50 +27,27 @@ export function StockKlineButton({ symbol, name, tradeDate }: {
       onClick={() => setOpen(true)}>
       分时 / 日线
     </Button>
-    {open ? <StockChartDetail symbol={symbol} name={name} tradeDate={tradeDate}
-      initialKind="intraday" onClose={() => setOpen(false)} /> : null}
+    {open ? <StockKlineDialog symbol={symbol} name={name} tradeDate={tradeDate} onClose={() => setOpen(false)} /> : null}
   </>
 }
 
-export function StockChartDetail({ symbol, name, tradeDate, onClose, initialKind = 'daily' }: {
-  symbol: string
-  name: string
-  tradeDate: string
-  onClose: () => void
-  initialKind?: ChartKind
-}) {
-  const [kind, setKind] = useState<ChartKind>(initialKind)
-  const id = useId()
-  const tabs = useRef<Array<HTMLButtonElement | null>>([])
-  const kinds: ChartKind[] = ['daily', 'intraday']
+export function StockKlineDialog({ symbol, name, tradeDate, onClose }: StockKlineSelection & { onClose: () => void }) {
+  const [kind, setKind] = useState<ChartKind>('intraday')
 
-  return <DetailOverlay open title={`${name} · ${symbol} · 行情图`}
+  return (
+    <DetailOverlay open title={`${name} · ${symbol} · 行情图`}
       subtitle={`看板 / 观察日 ${tradeDate}`} onClose={onClose}>
       <div className="space-y-4">
-        <div role="tablist" aria-label="行情类型" className="flex gap-2">
-          {kinds.map((tabKind, index) => <button key={tabKind} type="button" role="tab"
-            ref={element => { tabs.current[index] = element }} id={`${id}-${tabKind}`}
-            aria-selected={kind === tabKind} aria-controls={`${id}-panel`} tabIndex={kind === tabKind ? 0 : -1}
-            className={`rounded-lg border px-3.5 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-brand-300 ${kind === tabKind
-              ? 'border-transparent bg-brand-500 text-white' : 'border-line bg-white text-ink-900 hover:bg-line-soft'}`}
-            onClick={() => setKind(tabKind)} onKeyDown={event => {
-              let next: number
-              if (event.key === 'ArrowRight') next = (index + 1) % kinds.length
-              else if (event.key === 'ArrowLeft') next = (index + kinds.length - 1) % kinds.length
-              else if (event.key === 'Home') next = 0
-              else if (event.key === 'End') next = kinds.length - 1
-              else return
-              event.preventDefault()
-              setKind(kinds[next])
-              tabs.current[next]?.focus()
-            }}>{tabKind === 'daily' ? '日K' : '分时'}</button>)}
+        <div role="group" aria-label="行情类型" className="flex gap-2">
+          <Button type="button" variant={kind === 'intraday' ? 'primary' : 'secondary'}
+            aria-pressed={kind === 'intraday'} onClick={() => setKind('intraday')}>分时</Button>
+          <Button type="button" variant={kind === 'daily' ? 'primary' : 'secondary'}
+            aria-pressed={kind === 'daily'} onClick={() => setKind('daily')}>日线</Button>
         </div>
-        <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${kind}`} tabIndex={0}
-          className="outline-none focus-visible:ring-2 focus-visible:ring-brand-300">
-          <StockChartContent key={`${symbol}:${kind}`} symbol={symbol} kind={kind} observationDate={tradeDate} />
-        </div>
+        <StockChartContent key={`${symbol}:${kind}`} symbol={symbol} kind={kind} observationDate={tradeDate} />
       </div>
     </DetailOverlay>
+  )
 }
 
 export function StockChartContent({ symbol, kind, observationDate }: { symbol: string; kind: ChartKind; observationDate: string }) {

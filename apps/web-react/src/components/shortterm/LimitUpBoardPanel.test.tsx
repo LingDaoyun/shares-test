@@ -167,13 +167,13 @@ describe('LimitUpIndustryCards', () => {
     groups.forEach((group, index) => {
       const expected = expectedGroups[index]
       expect(group.getAttribute('aria-label')).toBe(`查看${expected.industry}涨停明细`)
-      expect(group.closest('article')!.textContent).toContain(`涨停 ${expected.count} 家`)
-      const positions = expected.rows.map(name => group.closest('article')!.textContent!.indexOf(name))
+      expect(group.textContent).toContain(`涨停 ${expected.count} 家`)
+      const positions = expected.rows.map(name => group.textContent!.indexOf(name))
       expect(positions.every(position => position >= 0)).toBe(true)
       expect(positions).toEqual([...positions].sort((a, b) => a - b))
     })
-    expect(groups[0].closest('article')!.textContent).toContain('最高 4 板')
-    expect(groups[0].closest('article')!.textContent).toContain('还有 1 只')
+    expect(groups[0].textContent).toContain('最高 4 板')
+    expect(groups[0].textContent).toContain('还有 1 只')
     expect(container.textContent).not.toContain('芯片缺时')
   })
 
@@ -202,7 +202,7 @@ describe('LimitUpIndustryCards', () => {
     container.innerHTML = renderToStaticMarkup(
       <LimitUpIndustryCards snapshot={{ ...snapshot, stocks }} />
     )
-    const card = container.querySelector('article')!
+    const card = container.querySelector('button')!
 
     expect(card.textContent).toContain('涨停 11 家')
     expect(card.textContent).toContain('首板 1 家')
