@@ -4,8 +4,9 @@ import { Button } from '../ui/Button'
 import { Tag } from '../ui/Badge'
 import { DetailOverlay } from '../ui/DetailOverlay'
 import { LeaderCatchUpPanel } from './LeaderCatchUpPanel'
-import { StockKlineButton } from './StockKlineButton'
+import { StockChartDetail, StockKlineButton } from './StockKlineButton'
 import { changeClass, formatAmount, formatDateTime, formatPercent, formatPerSharePrice, formatSignedPercent } from '../../lib/format'
+import { getLimitUpIndustryGroup } from '../../lib/limitUpIndustry'
 import type { ShortTermLimitUpStock } from '../../types'
 
 export interface LimitUpIndustrySelection {
@@ -23,6 +24,8 @@ export function LimitUpIndustryOverlay({ selection, onClose }: {
   const sealed = selection.limitUpStocks
   const [leaderSymbol, setLeaderSymbol] = useState('')
   const [restoreAnchorFocus, setRestoreAnchorFocus] = useState(false)
+  const [selectedStock, setSelectedStock] = useState<ShortTermLimitUpStock | null>(null)
+  const anchorIndustry = sealed.find(stock => stock.symbol === leaderSymbol)?.industry?.trim() || selection.industry
   const selectLeader = (symbol: string) => {
     setRestoreAnchorFocus(true)
     setLeaderSymbol(symbol)
@@ -33,7 +36,7 @@ export function LimitUpIndustryOverlay({ selection, onClose }: {
       open
       title={`${selection.industry} · ${selection.firstBoardOnly ? '首板涨停明细' : '涨停明细'}`}
       subtitle={`${selection.tradeDate} · 已涨停 ${sealed.length} 家`}
-      onClose={onClose}
+      onClose={() => selectedStock ? setSelectedStock(null) : onClose()}
     >
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -45,21 +48,25 @@ export function LimitUpIndustryOverlay({ selection, onClose }: {
           <p className="text-xs text-ink-500">{selection.firstBoardOnly
             ? '仅展示连续涨停板数为 1 的个股，按首次封板时间排列。'
             : '全部涨停股票，按连板高度及首次封板时间排列。'}</p>
-          <StockTable stocks={sealed} tradeDate={selection.tradeDate} leaderSymbol={leaderSymbol} onSelectLeader={selectLeader} />
+          <StockTable stocks={sealed} tradeDate={selection.tradeDate} leaderSymbol={leaderSymbol}
+            onSelectLeader={selectLeader} onSelectStock={setSelectedStock} />
         </section>
         <LeaderCatchUpPanel key={`${selection.tradeDate}:${selection.industry}:${leaderSymbol}`}
-          industry={selection.industry} tradeDate={selection.tradeDate} sealedStocks={sealed}
+          industry={anchorIndustry} tradeDate={selection.tradeDate} sealedStocks={sealed}
           initialLeaderSymbol={leaderSymbol} onLeaderSymbolChange={selectLeader} restoreAnchorFocus={restoreAnchorFocus} />
       </div>
+      {selectedStock ? <StockChartDetail key={selectedStock.symbol} symbol={selectedStock.symbol}
+        name={selectedStock.name} tradeDate={selection.tradeDate} onClose={() => setSelectedStock(null)} /> : null}
     </DetailOverlay>
   )
 }
 
-function StockTable({ stocks, tradeDate, leaderSymbol, onSelectLeader }: {
+function StockTable({ stocks, tradeDate, leaderSymbol, onSelectLeader, onSelectStock }: {
   stocks: ShortTermLimitUpStock[]
   tradeDate: string
   leaderSymbol: string
   onSelectLeader: (symbol: string) => void
+  onSelectStock: (stock: ShortTermLimitUpStock) => void
 }) {
   if (!stocks.length) return <p className="py-3 text-xs text-ink-500">该行业暂无涨停股票。</p>
   return (
@@ -75,7 +82,12 @@ function StockTable({ stocks, tradeDate, leaderSymbol, onSelectLeader }: {
         <tbody>
           {stocks.map(stock => (
             <tr key={stock.symbol} className="border-t border-line-soft">
-              <td className="px-3 py-2"><span className="font-semibold text-ink-900">{stock.name}</span><span className="ml-2 text-ink-400">{stock.symbol}</span></td>
+              <td className="px-3 py-2"><button type="button" aria-label={`查看${stock.name}行情`} aria-haspopup="dialog"
+                onClick={() => onSelectStock(stock)} className="rounded text-left outline-none hover:text-brand-600 focus-visible:ring-2 focus-visible:ring-brand-300">
+                <span className="font-semibold">{stock.name}</span><span className="ml-2 text-ink-400">{stock.symbol}</span>
+                {stock.industry?.trim() && getLimitUpIndustryGroup(stock.industry) !== stock.industry.trim()
+                  ? <span className="mt-0.5 block text-[10px] text-ink-400">{stock.industry.trim()}</span> : null}
+              </button></td>
               <td className="whitespace-nowrap px-3 py-2 tabular">{formatPerSharePrice(stock.latestPrice)}</td>
               <td className={`px-3 py-2 tabular ${changeClass(stock.changePercent)}`}>{formatSignedPercent(stock.changePercent)}</td>
               <td className="whitespace-nowrap px-3 py-2 tabular">{formatAmount(stock.amount)}</td>

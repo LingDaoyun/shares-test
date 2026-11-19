@@ -126,8 +126,8 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
       '查看半导体涨停明细', '查看专用设备涨停明细', '查看未分类涨停明细',
     ])
     expect(host.textContent).toContain('3 个行业 · 3 只涨停')
-    expect(industryCards()[0].textContent).toContain('芯片首板')
-    expect(industryCards()[0].textContent).toContain('涨停 1 家')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('芯片首板')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('涨停 1 家')
     expect(host.textContent).not.toContain('芯片连板')
     expect(host.textContent).not.toContain('连板未知')
     await act(async () => { industryCards()[0].click() })
@@ -154,16 +154,16 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     await jumpToPage(3)
     await clickButton('首板涨停')
     expect(host.querySelector<HTMLSelectElement>('select[aria-label="跳转页码"]')!.value).toBe('1')
-    expect(industryCards()[0].textContent).toContain('封板样本6')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本6')
     expect(industryCards()).toHaveLength(6)
     await jumpToPage(2)
     await clickButton('刷新涨停看板')
     expect(host.querySelector<HTMLSelectElement>('select[aria-label="跳转页码"]')!.value).toBe('2')
     expect(industryCards()).toHaveLength(1)
-    expect(industryCards()[0].textContent).toContain('封板样本12')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本12')
     await clickButton('首板涨停')
     expect(host.querySelector<HTMLSelectElement>('select[aria-label="跳转页码"]')!.value).toBe('1')
-    expect(industryCards()[0].textContent).toContain('封板样本0')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本0')
   })
 
   it('shows a first-board empty state without losing the full-market snapshot', async () => {
@@ -187,7 +187,7 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     expect(frame.classList.contains('h-full')).toBe(true)
     expect(frame.classList.contains('min-h-0')).toBe(true)
     expect(industryCards()).toHaveLength(6)
-    expect(industryCards()[0].textContent).toContain('封板样本0')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本0')
     expect(host.querySelector<HTMLButtonElement>('button[aria-label="上一页"]')!.disabled).toBe(true)
     const scrollRegion = host.querySelector<HTMLElement>('[role="region"][aria-label="涨停行业滚动区域"]')!
     expect(scrollRegion.classList.contains('overflow-y-auto')).toBe(true)
@@ -197,18 +197,18 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
 
     await clickButton('下一页')
     expect(industryCards()).toHaveLength(6)
-    expect(industryCards()[0].textContent).toContain('封板样本6')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本6')
     expect(scrollRegion.scrollTop).toBe(0)
     await jumpToPage(3)
     expect(industryCards()).toHaveLength(1)
-    expect(industryCards()[0].textContent).toContain('封板样本12')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本12')
     expect(host.querySelector<HTMLButtonElement>('button[aria-label="下一页"]')!.disabled).toBe(true)
     expect(host.firstElementChild).toBe(frame)
     expect(frame.classList.contains('h-full')).toBe(true)
     expect(fetchShortTermLimitUpBoard).toHaveBeenCalledTimes(1)
     expect(fetchShortTermMarketBreadth).toHaveBeenCalledTimes(1)
     await clickButton('上一页')
-    expect(industryCards()[0].textContent).toContain('封板样本6')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本6')
   })
 
   it('keeps the current page for same-day refreshes, clamps shrinking results and resets on a new trade date', async () => {
@@ -229,7 +229,7 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     vi.mocked(fetchShortTermLimitUpBoard).mockResolvedValue({ ...industryBoard(13), tradeDate: '2026-09-14' })
     await clickButton('刷新涨停看板')
     expect(host.querySelector<HTMLSelectElement>('select[aria-label="跳转页码"]')!.value).toBe('1')
-    expect(industryCards()[0].textContent).toContain('封板样本0')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('封板样本0')
   })
 
   it('returns to the same industry page and keeps the selected detail snapshot during refresh', async () => {
@@ -245,7 +245,7 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     vi.mocked(fetchShortTermLimitUpBoard).mockResolvedValue({ ...snapshot, stocks: snapshot.stocks.map(stock => ({ ...stock, name: `更新${stock.name}` })) })
     await clickButton('刷新涨停看板')
     expect(dialog.textContent).not.toContain('更新封板样本6')
-    expect(industryCards()[0].textContent).toContain('更新封板样本6')
+    expect(industryCards()[0].closest('article')!.textContent).toContain('更新封板样本6')
     const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="关闭详情"]')!
     await act(async () => { close.click() })
     expect(document.querySelector('[role="dialog"]')).toBeNull()
@@ -350,7 +350,7 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     vi.mocked(fetchShortTermLimitUpBoard).mockResolvedValue(availableBoard)
     await renderPanel()
     const card = host.querySelector('button[aria-label="查看半导体涨停明细"]')
-    expect(card?.textContent).toContain('封板样本')
+    expect(card?.closest('article')?.textContent).toContain('封板样本')
     expect(host.textContent).not.toContain('测试市场情绪')
     const trigger = await openMarketDialog()
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
@@ -391,7 +391,7 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     })
     await clickButton(location === 'homepage' ? '刷新涨停看板' : '刷新')
 
-    expect(host.querySelector('button[aria-label="查看半导体涨停明细"]')?.textContent).toContain('涨停 2 家')
+    expect(host.querySelector('button[aria-label="查看半导体涨停明细"]')?.closest('article')?.textContent).toContain('涨停 2 家')
     expect(host.textContent).toContain('新增封板样本')
     if (location === 'homepage') {
       expect(document.querySelector('[role="dialog"]')).toBeNull()
@@ -433,7 +433,7 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
 
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(host.textContent).toContain('新快照样本')
-    expect(host.querySelector('button[aria-label="查看半导体涨停明细"]')?.textContent).toContain('涨停 2 家')
+    expect(host.querySelector('button[aria-label="查看半导体涨停明细"]')?.closest('article')?.textContent).toContain('涨停 2 家')
     expect(fetchShortTermLimitUpBoard).toHaveBeenCalledTimes(2)
     expect(fetchShortTermMarketBreadth).toHaveBeenCalledTimes(2)
   })

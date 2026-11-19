@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchStockDaily, fetchStockIntraday } from '../../api/client'
 import type { StockDailySnapshot, StockIntradaySnapshot } from '../../types'
-import { StockKlineButton } from './StockKlineButton'
+import { StockChartDetail, StockKlineButton } from './StockKlineButton'
 
 vi.mock('../../api/client', () => ({ fetchStockDaily: vi.fn(), fetchStockIntraday: vi.fn() }))
 
@@ -43,6 +43,41 @@ describe('StockKlineButton', () => {
   async function open() {
     await act(async () => { host.querySelector<HTMLButtonElement>('button')!.click() })
   }
+  it('opens reusable details on daily data with accessible keyboard-operated tabs and lazy intraday loading', async () => {
+    expect(StockChartDetail).toBeTypeOf('function')
+    const onClose = vi.fn()
+    await act(async () => { root.render(<StockChartDetail symbol="600001" name="观察样本" tradeDate="2026-10-22" onClose={onClose} />) })
+    const tablist = document.querySelector('[role="tablist"]')!
+    const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+    expect(tabs.map(tab => tab.textContent)).toEqual(['日K', '分时'])
+    expect(tabs.map(tab => tab.getAttribute('aria-selected'))).toEqual(['true', 'false'])
+    expect(tabs.map(tab => tab.tabIndex)).toEqual([0, -1])
+    expect(fetchStockDaily).toHaveBeenCalledExactlyOnceWith('600001')
+    expect(fetchStockIntraday).not.toHaveBeenCalled()
+    const panel = () => document.querySelector('[role="tabpanel"]')!
+    expect(panel().id).toBe(tabs[0].getAttribute('aria-controls'))
+    expect(panel().getAttribute('aria-labelledby')).toBe(tabs[0].id)
+    async function key(tab: HTMLButtonElement, value: string) {
+      await act(async () => { tab.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true })) })
+    }
+    await key(tabs[0], 'ArrowRight')
+    expect(document.activeElement).toBe(tabs[1])
+    expect(tabs[1].getAttribute('aria-selected')).toBe('true')
+    expect(tabs.map(tab => tab.tabIndex)).toEqual([-1, 0])
+    expect(panel().getAttribute('aria-labelledby')).toBe(tabs[1].id)
+    expect(panel().id).toBe(tabs[1].getAttribute('aria-controls'))
+    expect(fetchStockIntraday).toHaveBeenCalledExactlyOnceWith('600001')
+    await key(tabs[1], 'ArrowRight')
+    expect(document.activeElement).toBe(tabs[0])
+    await key(tabs[0], 'ArrowLeft')
+    expect(document.activeElement).toBe(tabs[1])
+    await key(tabs[1], 'Home')
+    expect(document.activeElement).toBe(tabs[0])
+    await key(tabs[0], 'End')
+    expect(document.activeElement).toBe(tabs[1])
+    await act(async () => { document.querySelector<HTMLButtonElement>('button[aria-label="关闭详情"]')!.click() })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
   it('loads only the selected chart and distinguishes source dates from the observation date', async () => {
     await render()
     expect(fetchStockIntraday).not.toHaveBeenCalled()
@@ -54,7 +89,7 @@ describe('StockKlineButton', () => {
     expect(document.body.textContent).toContain('分时行情日 2026-10-26')
     expect(document.body.textContent).toContain('与看板 / 观察日不同')
     expect(document.body.textContent).toContain('行情截至 14:59')
-    await click('日线')
+    await click('日K')
     expect(fetchStockDaily).toHaveBeenCalledWith('600001')
     expect(document.body.textContent).toContain('日线截至 2026-10-23')
     expect(document.body.textContent).toContain('前复权')
@@ -73,14 +108,14 @@ describe('StockKlineButton', () => {
     vi.mocked(fetchStockIntraday).mockRejectedValue(new Error('分时数据暂不可用'))
     await render(); await open()
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('分时数据暂不可用')
-    await click('日线')
+    await click('日K')
     expect(document.querySelector('[role="alert"]')).toBeNull()
     expect(document.body.textContent).toContain('日线截至 2026-10-23')
   })
   it('does not let a late intraday response replace the selected daily chart', async () => {
     let resolve!: (value: StockIntradaySnapshot) => void
     vi.mocked(fetchStockIntraday).mockReturnValue(new Promise(done => { resolve = done }))
-    await render(); await open(); await click('日线')
+    await render(); await open(); await click('日K')
     await act(async () => { resolve(intraday) })
     expect(document.body.textContent).toContain('日线截至 2026-10-23')
     expect(document.body.textContent).not.toContain('分时行情日')

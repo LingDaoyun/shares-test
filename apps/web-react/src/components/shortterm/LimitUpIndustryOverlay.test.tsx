@@ -3,7 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchShortTermCatchUp, fetchShortTermLimitUpBoard, fetchShortTermLimitUpIndustry, fetchShortTermMarketBreadth, fetchShortTermMarketFundDirection } from '../../api/client'
+import { fetchShortTermCatchUp, fetchShortTermLimitUpBoard, fetchShortTermLimitUpIndustry, fetchShortTermMarketBreadth, fetchShortTermMarketFundDirection, fetchStockDaily, fetchStockIntraday } from '../../api/client'
 import { LimitUpBoardPanel } from './LimitUpBoardPanel'
 import { fetchMarketThemes } from '../../api/marketThemes'
 import type { ShortTermLimitUpBoardSnapshot, ShortTermLimitUpStock } from '../../types'
@@ -38,6 +38,12 @@ describe('Limit-up industry third-level detail', () => {
     vi.resetAllMocks()
     vi.mocked(fetchMarketThemes).mockResolvedValue({ tradeDate: null, fetchedAt: "2026-10-26T07:00:00Z", status: "UNAVAILABLE", source: "东方财富概念板块", totalConceptCount: 0, excludedStructuralCount: 0, validQuoteCount: 0, themes: [], dataGaps: ["题材源暂不可用"] })
     vi.mocked(fetchShortTermLimitUpBoard).mockResolvedValue(board)
+    vi.mocked(fetchStockDaily).mockResolvedValue({ symbol: sealed.symbol, adjustMode: 'QFQ', volumeUnit: '手',
+      source: '日线来源', fetchedAt: board.fetchedAt,
+      bars: [{ tradeDate: board.tradeDate, open: 10, close: 11, high: 11, low: 10, volume: 1000 }] })
+    vi.mocked(fetchStockIntraday).mockResolvedValue({ symbol: sealed.symbol, tradeDate: board.tradeDate,
+      source: '分时来源', volumeUnit: '手', fetchedAt: board.fetchedAt,
+      points: [{ minute: '2026-10-08T14:59:00', price: 11, averagePrice: 10.5, volume: 100, amount: 110000 }] })
     vi.mocked(fetchShortTermMarketBreadth).mockResolvedValue(null as never)
     vi.mocked(fetchShortTermMarketFundDirection).mockResolvedValue({
       topInflows: [], topOutflows: [], coveredIndustryCount: 0, expectedIndustryCount: 0,
@@ -72,6 +78,80 @@ describe('Limit-up industry third-level detail', () => {
     return dialogs[dialogs.length - 1]
   }
 
+  it('opens a homepage stock directly on daily charts and switches tabs without opening industry details', async () => {
+    await openBoard()
+    expect(fetchStockDaily).not.toHaveBeenCalled()
+    const stockButton = host.querySelector<HTMLButtonElement>('button[aria-label="查看封板样本行情"]')
+    expect(stockButton).not.toBeNull()
+    expect(stockButton!.parentElement?.closest('button')).toBeNull()
+    await act(async () => { stockButton!.focus(); stockButton!.click() })
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(topDialog().textContent).toContain('封板样本 · 600001')
+    expect(topDialog().textContent).not.toContain('半导体 · 涨停明细')
+    expect(fetchStockDaily).toHaveBeenCalledExactlyOnceWith('600001')
+    expect(fetchStockIntraday).not.toHaveBeenCalled()
+    const tabs = topDialog().querySelectorAll<HTMLButtonElement>('[role="tab"]')
+    expect(Array.from(tabs, tab => tab.textContent)).toEqual(['日K', '分时'])
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true')
+    await act(async () => { tabs[1].click() })
+    expect(fetchStockIntraday).toHaveBeenCalledExactlyOnceWith('600001')
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    await act(async () => { topDialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(stockButton)
+    expect(fetchShortTermLimitUpBoard).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens charts from the industry stock name and returns to that industry when closed', async () => {
+    await openIndustry()
+    const industryDialog = topDialog()
+    const stockButton = industryDialog.querySelector<HTMLButtonElement>('button[aria-label="查看封板样本行情"]')
+    expect(stockButton).not.toBeNull()
+    await act(async () => { stockButton!.focus(); stockButton!.click() })
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(2)
+    expect(fetchStockDaily).toHaveBeenCalledExactlyOnceWith('600001')
+    expect(topDialog().querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe('日K')
+    await act(async () => { topDialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(topDialog()).toBe(industryDialog)
+    expect(document.activeElement).toBe(stockButton)
+    expect(document.body.style.overflow).toBe('hidden')
+  })
+
+  it('groups media subindustries together while requesting the anchor with its original source industry', async () => {
+    const stocks = [
+      { ...sealed, name: '影视样本', industry: '影视院线' },
+      { ...sealed, symbol: '600002', name: '游戏样本', industry: '游戏Ⅱ' },
+      { ...sealed, symbol: '600003', name: '电视样本', industry: ' 电视广播 ' },
+      { ...sealed, symbol: '600004', name: '北巴传媒', industry: '汽车服务' },
+    ]
+    vi.mocked(fetchShortTermLimitUpBoard).mockResolvedValue({ ...board, stocks })
+    vi.mocked(fetchShortTermCatchUp).mockReturnValue(new Promise(() => {}))
+    await openBoard()
+    const mediaButton = host.querySelector<HTMLButtonElement>('button[aria-label="查看传媒涨停明细"]')
+    expect(mediaButton).not.toBeNull()
+    expect(mediaButton!.closest('article')?.textContent).toContain('涨停 3 家')
+    expect(host.querySelector('button[aria-label="查看汽车服务涨停明细"]')?.closest('article')?.textContent).toContain('北巴传媒')
+    expect(host.querySelector('button[aria-label="查看游戏Ⅱ涨停明细"]')).toBeNull()
+    await act(async () => { mediaButton!.click() })
+    expect(topDialog().querySelectorAll('tbody tr')).toHaveLength(3)
+    expect(topDialog().textContent).not.toContain('北巴传媒')
+    await act(async () => { topDialog().querySelector<HTMLButtonElement>('button[aria-label="设游戏样本为观察锚点"]')!.click() })
+    expect(fetchShortTermCatchUp).toHaveBeenCalledWith('游戏Ⅱ', board.tradeDate, '600002', undefined)
+  })
+
+  it('closes only the stock chart on Escape before its focus transfer completes', async () => {
+    await openIndustry()
+    const industryDialog = topDialog()
+    vi.mocked(window.requestAnimationFrame).mockImplementation(() => 1)
+    const stockButton = industryDialog.querySelector<HTMLButtonElement>('button[aria-label="查看封板样本行情"]')!
+    await act(async () => { stockButton.focus(); stockButton.click() })
+    await act(async () => { stockButton.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1)
+    expect(topDialog()).toBe(industryDialog)
+    expect(document.activeElement).toBe(stockButton)
+  })
+
   it('opens all industry stocks from a three-stock card preview and preserves full seal details', async () => {
     const stocks = Array.from({ length: 4 }, (_, index) => ({
       ...sealed, symbol: `60000${index}`, name: `行业样本${index}`,
@@ -83,9 +163,9 @@ describe('Limit-up industry third-level detail', () => {
 
     const card = host.querySelector<HTMLButtonElement>('button[aria-label="查看半导体涨停明细"]')
     expect(card).not.toBeNull()
-    expect(card?.textContent).toContain('涨停 4 家')
-    expect(card?.textContent).toContain('行业样本2')
-    expect(card?.textContent).not.toContain('行业样本3')
+    expect(card?.closest('article')?.textContent).toContain('涨停 4 家')
+    expect(card?.closest('article')?.textContent).toContain('行业样本2')
+    expect(card?.closest('article')?.textContent).not.toContain('行业样本3')
     expect(host.textContent).not.toContain('查看看板')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
     expect(host.querySelector('table')).toBeNull()

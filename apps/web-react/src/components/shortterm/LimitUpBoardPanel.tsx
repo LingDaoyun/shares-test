@@ -8,8 +8,10 @@ import { Tag } from '../ui/Badge'
 import { CatchUpFollowUpPanel } from './CatchUpFollowUpPanel'
 import { LimitUpIndustryOverlay, type LimitUpIndustrySelection } from './LimitUpIndustryOverlay'
 import { MarketFundFlowPanel } from './MarketFundFlowPanel'
+import { StockChartDetail } from './StockKlineButton'
 import { formatAmount, formatDateTime, formatPercent, formatSignedPercent } from '../../lib/format'
-import type { ShortTermLimitUpBoardSnapshot, ShortTermLimitUpSentiment, ShortTermMarketBreadth, ShortTermMarketTurnover } from '../../types'
+import { getLimitUpIndustryGroup } from '../../lib/limitUpIndustry'
+import type { ShortTermLimitUpBoardSnapshot, ShortTermLimitUpSentiment, ShortTermLimitUpStock, ShortTermMarketBreadth, ShortTermMarketTurnover } from '../../types'
 
 const toneLabel: Record<string, 'success' | 'brand' | 'warning' | 'danger' | 'neutral'> = {
   接力退潮: 'danger',
@@ -39,6 +41,7 @@ export function LimitUpBoardPanel() {
   const [firstBoardOnly, setFirstBoardOnly] = useState(false)
   const [fundRefreshKey, setFundRefreshKey] = useState(0)
   const [industrySelection, setIndustrySelection] = useState<LimitUpIndustrySelection | null>(null)
+  const [stockSelection, setStockSelection] = useState<{ stock: ShortTermLimitUpStock; tradeDate: string } | null>(null)
   const mounted = useRef(false)
   const refreshing = useRef(false)
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>()
@@ -85,9 +88,10 @@ export function LimitUpBoardPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" onKeyDown={event => {
-      if ((industrySelection || marketOpen || followUpOpen) && isEscapeClose(event.key, event.defaultPrevented)) {
+      if ((stockSelection || industrySelection || marketOpen || followUpOpen) && isEscapeClose(event.key, event.defaultPrevented)) {
         event.preventDefault()
         event.stopPropagation()
+        if (stockSelection) { setStockSelection(null); return }
         setIndustrySelection(null)
         setMarketOpen(false)
         setFollowUpOpen(false)
@@ -119,9 +123,10 @@ export function LimitUpBoardPanel() {
       ) : null}
       {visibleSnapshot?.available ? (
         <LimitUpIndustryCards key={`${visibleSnapshot.tradeDate}:${firstBoardOnly}`} snapshot={visibleSnapshot}
+          onSelectStock={stock => setStockSelection({ stock, tradeDate: visibleSnapshot.tradeDate })}
           firstBoardOnly={firstBoardOnly} onSelectIndustry={(industry) => {
           setIndustrySelection({ industry, tradeDate: visibleSnapshot.tradeDate, fetchedAt: visibleSnapshot.fetchedAt, firstBoardOnly,
-            limitUpStocks: visibleSnapshot.stocks.filter(stock => (stock.industry?.trim() || '未分类') === industry) })
+            limitUpStocks: visibleSnapshot.stocks.filter(stock => getLimitUpIndustryGroup(stock.industry) === industry) })
         }} />
       ) : null}
       {marketOpen ? (
@@ -149,6 +154,9 @@ export function LimitUpBoardPanel() {
           <CatchUpFollowUpPanel />
         </DetailOverlay>
       ) : null}
+      {stockSelection ? <StockChartDetail key={stockSelection.stock.symbol}
+        symbol={stockSelection.stock.symbol} name={stockSelection.stock.name} tradeDate={stockSelection.tradeDate}
+        onClose={() => setStockSelection(null)} /> : null}
     </div>
   )
 }
@@ -337,9 +345,10 @@ function SealBucket({ label, count, total }: { label: string; count: number; tot
   )
 }
 
-export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnly = false }: {
+export function LimitUpIndustryCards({ snapshot, onSelectIndustry, onSelectStock, firstBoardOnly = false }: {
   snapshot: ShortTermLimitUpBoardSnapshot
   onSelectIndustry?: (industry: string) => void
+  onSelectStock?: (stock: ShortTermLimitUpStock) => void
   firstBoardOnly?: boolean
 }) {
   const [page, setPage] = useState(1)
@@ -347,7 +356,7 @@ export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnl
   // The API already sorts stocks by board depth and first seal time; keep that order within each industry.
   const byIndustry = new Map<string, ShortTermLimitUpBoardSnapshot['stocks']>()
   for (const stock of snapshot.stocks) {
-    const industry = stock.industry?.trim() || '未分类'
+    const industry = getLimitUpIndustryGroup(stock.industry)
     const group = byIndustry.get(industry)
     if (group) group.push(stock)
     else byIndustry.set(industry, [stock])
@@ -369,7 +378,7 @@ export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnl
         <h4 className="text-sm font-semibold text-ink-900">{firstBoardOnly ? '首板涨停' : '涨停明细'} · 行业概览</h4>
         <span className="text-xs text-ink-400">{industryGroups.length} 个行业 · {snapshot.stocks.length} 只涨停</span>
       </div>
-      <p className="shrink-0 text-[11px] text-ink-500">按行业涨停家数排序，每卡预览前 3 只；梯队按连续涨停板数统计，与“几天几板”分开。点击卡片查看完整明细。</p>
+      <p className="shrink-0 text-[11px] text-ink-500">按行业涨停家数排序，每卡预览前 3 只；梯队按连续涨停板数统计，与“几天几板”分开。点击个股查看日K / 分时，点击行业查看完整明细。</p>
       <div ref={scrollRegion} role="region" aria-label="涨停行业滚动区域" tabIndex={0}
         className="flex min-h-0 flex-1 flex-wrap content-stretch gap-3 overflow-y-auto overscroll-contain rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-300">
         {visibleGroups.map(([industry, stocks]) => {
@@ -380,11 +389,11 @@ export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnl
           const thirdPlusBoards = knownBoards.filter(count => count >= 3).length
           const unknownBoards = stocks.length - knownBoards.length
           return (
-            <button key={industry} type="button" aria-label={`查看${industry}涨停明细`}
-              onClick={() => onSelectIndustry?.(industry)}
-              className="group flex min-w-0 flex-[1_1_22rem] flex-col rounded-xl border border-line-soft bg-white p-3 text-left outline-none transition hover:border-brand-300 hover:bg-brand-50/30 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-300">
+            <article key={industry} className="group relative flex min-w-0 flex-[1_1_22rem] flex-col rounded-xl border border-line-soft bg-white p-3 text-left transition hover:border-brand-300 hover:bg-brand-50/30 hover:shadow-sm">
               <span className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold text-ink-900" title={industry}>{industry}</span>
+                <button type="button" aria-label={`查看${industry}涨停明细`} aria-haspopup="dialog"
+                  onClick={() => onSelectIndustry?.(industry)} title={industry}
+                  className="min-w-0 truncate text-sm font-semibold text-ink-900 outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-brand-300">{industry}</button>
                 <Tag tone="warning" className="shrink-0">涨停 {stocks.length} 家</Tag>
               </span>
               <span className="mt-2 grid grid-cols-3 gap-1 text-[11px] text-ink-600">
@@ -401,10 +410,12 @@ export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnl
               </span>
               <span className="my-2 flex flex-col divide-y divide-line-soft border-t border-line-soft">
                 {stocks.slice(0, 3).map(stock => (
-                  <span key={stock.symbol} className="flex items-center justify-between gap-2 py-2">
+                  <button key={stock.symbol} type="button" aria-label={`查看${stock.name}行情`} aria-haspopup="dialog"
+                    onClick={() => onSelectStock?.(stock)}
+                    className="relative z-10 flex items-center justify-between gap-2 rounded-md py-2 text-left outline-none hover:bg-brand-50 focus-visible:ring-2 focus-visible:ring-brand-300">
                     <span className="min-w-0">
                       <span className="block truncate text-xs font-medium text-ink-900" title={stock.name}>{stock.name}</span>
-                      <span className="block text-[10px] text-ink-400">{stock.symbol}</span>
+                      <span className="block text-[10px] text-ink-400">{stock.symbol}{stock.industry?.trim() && stock.industry.trim() !== industry ? ` · ${stock.industry.trim()}` : ''}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
                       <Tag tone={stock.consecutiveBoards >= 3 ? 'danger' : stock.consecutiveBoards >= 2 ? 'warning' : 'neutral'}>
@@ -413,14 +424,14 @@ export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnl
                       </Tag>
                       <span className="tabular text-[11px] text-ink-500">{shortTime(stock.firstSealTime)}</span>
                     </span>
-                  </span>
+                  </button>
                 ))}
               </span>
               <span className="mt-auto flex items-center justify-between gap-2 border-t border-line-soft pt-2 text-[11px]">
                 <span className="text-ink-400">{stocks.length > 3 ? `还有 ${stocks.length - 3} 只` : '已展示全部预览'}</span>
                 <span className="inline-flex items-center gap-1 font-medium text-brand-600">查看明细<ChevronRight className="h-3.5 w-3.5" /></span>
               </span>
-            </button>
+            </article>
           )
         })}
       </div>
