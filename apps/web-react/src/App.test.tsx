@@ -122,8 +122,9 @@ describe('App home routes and navigation', () => {
 
     const button = (label: string) => Array.from(host.querySelectorAll<HTMLButtonElement>('main button'))
       .find(node => node.textContent === label)!
-    const ladder = host.querySelector('section[aria-label="涨停梯队"]')
-    expect(button('涨停梯队')?.getAttribute('aria-pressed')).toBe('true')
+    const ladder = host.querySelector('section[aria-label="龙榜"]')
+    expect(button('龙榜')?.getAttribute('aria-pressed')).toBe('true')
+    expect(ladder?.querySelector('h2')?.textContent).toBe('龙榜')
     expect(Array.from(ladder!.querySelectorAll('h3'), heading => heading.textContent))
       .toEqual(['10 板', '3 板', '首板', '连板未知'])
     expect(Array.from(ladder!.querySelectorAll('ul'), list => Array.from(list.querySelectorAll('li strong'), name => name.textContent)))
@@ -132,11 +133,11 @@ describe('App home routes and navigation', () => {
 
     await act(async () => { button('行业涨停').click() })
     expect(button('行业涨停').getAttribute('aria-pressed')).toBe('true')
-    expect(host.querySelector('section[aria-label="涨停梯队"]')).toBeNull()
+    expect(host.querySelector('section[aria-label="龙榜"]')).toBeNull()
     expect(host.querySelector('button[aria-label="查看半导体涨停明细"]')).not.toBeNull()
 
-    await act(async () => { button('涨停梯队').click() })
-    expect(host.querySelector('section[aria-label="涨停梯队"]')).not.toBeNull()
+    await act(async () => { button('龙榜').click() })
+    expect(host.querySelector('section[aria-label="龙榜"]')).not.toBeNull()
     expect(fetchShortTermLimitUpBoard).toHaveBeenCalledTimes(1)
   })
 
