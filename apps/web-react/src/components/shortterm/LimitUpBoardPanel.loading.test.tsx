@@ -146,8 +146,8 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     expect(dialog.textContent).not.toContain('芯片连板')
     await clickButton('返回涨停看板')
 
-    await clickButton('涨停梯队')
-    expect(host.querySelector('section[aria-label="涨停梯队"]')?.textContent).toContain('芯片连板')
+    await clickButton('龙榜')
+    expect(host.querySelector('section[aria-label="龙榜"]')?.textContent).toContain('芯片连板')
     await clickButton('行业涨停')
     expect(host.textContent).not.toContain('芯片连板')
 
@@ -247,7 +247,8 @@ describe('LimitUpBoardPanel independent breadth loading', () => {
     expect(host.textContent).toContain('拟收购算力资产')
     expect(host.querySelector('a[href="https://example.com/review"]')?.textContent).toContain(boardContext.source)
 
-    await clickButton('跌停天梯榜')
+    await clickButton('熊榜')
+    expect(host.querySelector('section[aria-label="熊榜"] h2')?.textContent).toBe('熊榜')
     expect(host.textContent).not.toContain('算力租赁')
     expect(Array.from(host.querySelectorAll('h3'), heading => heading.textContent)).toEqual(['3 板', '首跌停', '板数未知'])
     expect(host.textContent).toContain('行业 医药')

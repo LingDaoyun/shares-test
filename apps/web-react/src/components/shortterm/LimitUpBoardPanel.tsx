@@ -120,11 +120,11 @@ export function LimitUpBoardPanel() {
       <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div role="group" aria-label="涨停看板视图" className="flex flex-wrap gap-2">
           <Button type="button" variant={view === 'ladder' ? 'primary' : 'secondary'}
-            aria-pressed={view === 'ladder'} onClick={() => setView('ladder')}>涨停梯队</Button>
+            aria-pressed={view === 'ladder'} onClick={() => setView('ladder')}>龙榜</Button>
           <Button type="button" variant={view === 'industry' ? 'primary' : 'secondary'}
             aria-pressed={view === 'industry'} onClick={() => setView('industry')}>行业涨停</Button>
           <Button type="button" variant={isDown ? 'primary' : 'secondary'}
-            aria-pressed={isDown} onClick={() => setView('down')}>跌停天梯榜</Button>
+            aria-pressed={isDown} onClick={() => setView('down')}>熊榜</Button>
         </div>
         <div className="flex flex-wrap gap-2">
           {view === 'industry' ? (
@@ -392,7 +392,7 @@ function LimitBoardLadder({ snapshot, isDown, context, contextLoading, selectedS
   selectedSymbol?: string
   onSelectStock: (stock: LadderStock) => void
 }) {
-  const title = isDown ? '跌停天梯榜' : '涨停梯队'
+  const title = isDown ? '熊榜' : '龙榜'
   const direction = isDown ? '跌停' : '涨停'
   const stocks = isDown ? snapshot.limitDownStocks ?? [] : snapshot.stocks
   const details = isDown ? context?.down : context?.up
