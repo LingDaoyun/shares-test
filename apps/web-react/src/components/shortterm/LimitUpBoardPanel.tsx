@@ -6,11 +6,18 @@ import { Button } from '../ui/Button'
 import { CardPagination } from '../ui/CardPagination'
 import { Tag } from '../ui/Badge'
 import { CatchUpFollowUpPanel } from './CatchUpFollowUpPanel'
-import { LimitUpIndustryOverlay, type LimitUpIndustrySelection } from './LimitUpIndustryOverlay'
+import { limitUpTheme } from './limitUpTheme'
+import { LimitBoardSource } from './LimitBoardSource'
+import { LimitUpThemeOverlay, type LimitUpThemeSelection } from './LimitUpThemeOverlay'
 import { MarketFundFlowPanel } from './MarketFundFlowPanel'
 import { StockKlineDialog, type StockKlineSelection } from './StockKlineButton'
 import { formatAmount, formatDateTime, formatPercent, formatSignedPercent } from '../../lib/format'
-import type { ShortTermLimitBoardContext, ShortTermLimitDownStock, ShortTermLimitUpBoardSnapshot, ShortTermLimitUpSentiment, ShortTermLimitUpStock, ShortTermMarketBreadth, ShortTermMarketTurnover } from '../../types'
+import type { ShortTermLimitBoardContext, ShortTermLimitBoardStockContext, ShortTermLimitDownStock, ShortTermLimitUpBoardSnapshot, ShortTermLimitUpSentiment, ShortTermLimitUpStock, ShortTermMarketBreadth, ShortTermMarketTurnover } from '../../types'
+
+interface LadderSelection extends StockKlineSelection {
+  pool: 'up' | 'down'
+  detail?: ShortTermLimitBoardStockContext
+}
 
 const toneLabel: Record<string, 'success' | 'brand' | 'warning' | 'danger' | 'neutral'> = {
   接力退潮: 'danger',
@@ -29,7 +36,7 @@ const turnoverTone: Record<string, 'success' | 'warning' | 'neutral'> = {
 }
 
 export function LimitUpBoardPanel() {
-  const [view, setView] = useState<'ladder' | 'industry' | 'down'>('ladder')
+  const [view, setView] = useState<'ladder' | 'theme' | 'down'>('ladder')
   const [snapshot, setSnapshot] = useState<ShortTermLimitUpBoardSnapshot | null>(null)
   const [boardContext, setBoardContext] = useState<ShortTermLimitBoardContext | null>(null)
   const [contextLoading, setContextLoading] = useState(false)
@@ -42,8 +49,8 @@ export function LimitUpBoardPanel() {
   const [followUpOpen, setFollowUpOpen] = useState(false)
   const [firstBoardOnly, setFirstBoardOnly] = useState(false)
   const [fundRefreshKey, setFundRefreshKey] = useState(0)
-  const [industrySelection, setIndustrySelection] = useState<LimitUpIndustrySelection | null>(null)
-  const [chartSelection, setChartSelection] = useState<StockKlineSelection | null>(null)
+  const [themeSelection, setThemeSelection] = useState<LimitUpThemeSelection | null>(null)
+  const [chartSelection, setChartSelection] = useState<LadderSelection | null>(null)
   const mounted = useRef(false)
   const refreshing = useRef(false)
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>()
@@ -100,19 +107,23 @@ export function LimitUpBoardPanel() {
     return () => controller.abort()
   }, [snapshot])
 
+  const matchingContext = boardContext && boardContext.tradeDate === snapshot?.tradeDate ? boardContext : null
   const isDown = view === 'down'
+  const selectedDetail = chartSelection && boardContext?.tradeDate === chartSelection.tradeDate
+    ? boardContext[chartSelection.pool][chartSelection.symbol] ?? chartSelection.detail
+    : chartSelection?.detail
   const boardAvailable = isDown ? snapshot?.limitDownAvailable : snapshot?.available
-  const visibleSnapshot = snapshot && view === 'industry' && firstBoardOnly
+  const visibleSnapshot = snapshot && view === 'theme' && firstBoardOnly
     ? { ...snapshot, stocks: snapshot.stocks.filter(stock => stock.consecutiveBoards === 1) }
     : snapshot
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden" onKeyDown={event => {
-      if ((chartSelection || industrySelection || marketOpen || followUpOpen) && isEscapeClose(event.key, event.defaultPrevented)) {
+      if ((chartSelection || themeSelection || marketOpen || followUpOpen) && isEscapeClose(event.key, event.defaultPrevented)) {
         event.preventDefault()
         event.stopPropagation()
         setChartSelection(null)
-        setIndustrySelection(null)
+        setThemeSelection(null)
         setMarketOpen(false)
         setFollowUpOpen(false)
       }
@@ -121,16 +132,16 @@ export function LimitUpBoardPanel() {
         <div role="group" aria-label="涨停看板视图" className="flex flex-wrap gap-2">
           <Button type="button" variant={view === 'ladder' ? 'primary' : 'secondary'}
             aria-pressed={view === 'ladder'} onClick={() => setView('ladder')}>龙榜</Button>
-          <Button type="button" variant={view === 'industry' ? 'primary' : 'secondary'}
-            aria-pressed={view === 'industry'} onClick={() => setView('industry')}>行业涨停</Button>
+          <Button type="button" variant={view === 'theme' ? 'primary' : 'secondary'}
+            aria-pressed={view === 'theme'} onClick={() => setView('theme')}>题材涨停</Button>
           <Button type="button" variant={isDown ? 'primary' : 'secondary'}
             aria-pressed={isDown} onClick={() => setView('down')}>熊榜</Button>
         </div>
         <div className="flex flex-wrap gap-2">
-          {view === 'industry' ? (
+          {view === 'theme' ? (
             <Button type="button" variant={firstBoardOnly ? 'primary' : 'secondary'} aria-pressed={firstBoardOnly}
               title="仅查看首板涨停个股，再次点击恢复全部涨停"
-              onClick={() => { setFirstBoardOnly(value => !value); setIndustrySelection(null) }}>
+              onClick={() => { setFirstBoardOnly(value => !value); setThemeSelection(null) }}>
               首板涨停
             </Button>
           ) : null}
@@ -153,18 +164,22 @@ export function LimitUpBoardPanel() {
       {!loading && (error || !boardAvailable) ? (
         <div className="mb-3 shrink-0"><Button type="button" variant="ghost" loading={breadthLoading} onClick={() => void refresh()}>重新加载</Button></div>
       ) : null}
-      {snapshot && boardAvailable && view !== 'industry' ? (
+      {snapshot && boardAvailable && view !== 'theme' ? (
         <LimitBoardLadder key={view} snapshot={snapshot} isDown={isDown}
-          context={boardContext?.tradeDate === snapshot.tradeDate ? boardContext : null} contextLoading={contextLoading}
+          context={matchingContext} contextLoading={contextLoading}
           selectedSymbol={chartSelection?.symbol}
-          onSelectStock={({ symbol, name }) => setChartSelection({ symbol, name, tradeDate: snapshot.tradeDate })} />
+          onSelectStock={({ symbol, name }) => {
+            const pool = isDown ? 'down' : 'up'
+            setChartSelection({ symbol, name, tradeDate: snapshot.tradeDate, pool, detail: matchingContext?.[pool][symbol] })
+          }} />
       ) : null}
-      {visibleSnapshot?.available && view === 'industry' ? (
-        <LimitUpIndustryCards key={`${visibleSnapshot.tradeDate}:${firstBoardOnly}`} snapshot={visibleSnapshot}
-          firstBoardOnly={firstBoardOnly} onSelectIndustry={(industry) => {
-          setIndustrySelection({ industry, tradeDate: visibleSnapshot.tradeDate, fetchedAt: visibleSnapshot.fetchedAt, firstBoardOnly,
-            limitUpStocks: visibleSnapshot.stocks.filter(stock => (stock.industry?.trim() || '未分类') === industry) })
-        }} />
+      {visibleSnapshot?.available && view === 'theme' ? (
+        <LimitUpThemeCards key={`${visibleSnapshot.tradeDate}:${firstBoardOnly}`} snapshot={visibleSnapshot}
+          context={matchingContext} contextLoading={contextLoading} firstBoardOnly={firstBoardOnly}
+          onSelectTheme={(theme, stocks) => setThemeSelection({
+            theme, tradeDate: visibleSnapshot.tradeDate, fetchedAt: visibleSnapshot.fetchedAt,
+            firstBoardOnly, limitUpStocks: stocks, context: matchingContext
+          })} />
       ) : null}
       {marketOpen ? (
         <DetailOverlay open title="市场情绪与行业分布"
@@ -182,11 +197,15 @@ export function LimitUpBoardPanel() {
           <MarketFundFlowPanel refreshKey={fundRefreshKey} />
         </DetailOverlay>
       ) : null}
-      {industrySelection ? (
-        <LimitUpIndustryOverlay key={`${industrySelection.tradeDate}:${industrySelection.industry}`}
-          selection={industrySelection} onClose={() => setIndustrySelection(null)} />
+      {themeSelection ? (
+        <LimitUpThemeOverlay key={`${themeSelection.tradeDate}:${themeSelection.theme}`}
+          selection={themeSelection} onClose={() => setThemeSelection(null)} />
       ) : null}
-      {chartSelection ? <StockKlineDialog {...chartSelection} onClose={() => setChartSelection(null)} /> : null}
+      {chartSelection ? <StockKlineDialog {...chartSelection} review={{
+        reason: selectedDetail?.fullReason || selectedDetail?.reason || null,
+        theme: chartSelection.pool === 'up' && selectedDetail ? limitUpTheme(selectedDetail) : undefined,
+        loading: !selectedDetail && contextLoading && snapshot?.tradeDate === chartSelection.tradeDate,
+      }} onClose={() => setChartSelection(null)} /> : null}
       {followUpOpen ? (
         <DetailOverlay open title="观察与隔日反馈" onClose={() => setFollowUpOpen(false)}>
           <CatchUpFollowUpPanel />
@@ -411,10 +430,7 @@ function LimitBoardLadder({ snapshot, isDown, context, contextLoading, selectedS
       <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-sm font-semibold text-ink-900">{title}</h2>
         <p className="text-xs text-ink-500">
-          <time dateTime={snapshot.tradeDate}>{snapshot.tradeDate}</time> · {stocks.length} 只{direction} · 行业分类来自东方财富{direction}池
-          {context && details && Object.keys(details).length > 0 ? (
-            <> · 复盘来源 <a href={context.sourceUrl} target="_blank" rel="noreferrer" className="text-brand-700 hover:underline">{context.source}</a></>
-          ) : null}
+          <time dateTime={snapshot.tradeDate}>{snapshot.tradeDate}</time> · {stocks.length} 只{direction}{isDown ? ' · 行业分类来自东方财富跌停池' : ''}
           {matchingContext ? <span role="status"> · 正在匹配当日题材</span> : null}
         </p>
       </div>
@@ -433,29 +449,33 @@ function LimitBoardLadder({ snapshot, isDown, context, contextLoading, selectedS
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-2 p-2">
                   {stocks.map(stock => {
                     const detail = details?.[stock.symbol]
+                    const topics = isDown
+                      ? [...new Set([detail?.primaryTheme, ...(detail?.topics ?? [])].filter(Boolean))]
+                      : matchingContext ? [] : [limitUpTheme(detail)]
                     const seal = 'firstSealTime' in stock ? `首封 ${shortTime(stock.firstSealTime)}` : `末封 ${shortTime(stock.lastSealTime)}`
                     return <li key={stock.symbol} className="min-w-0 break-words">
-                      <Button type="button" variant="ghost" className="h-full w-full flex-col !items-start !justify-start !border-line-soft !px-3 !py-2 text-left"
-                        aria-label={`查看${stock.name}分时和日线`} aria-haspopup="dialog" aria-expanded={stock.symbol === selectedSymbol}
-                        title="查看分时和日线" onClick={() => onSelectStock(stock)}>
-                        <span className="flex flex-wrap items-baseline gap-x-2">
-                          <strong className="text-sm font-semibold text-brand-700">{stock.name}</strong>
-                          <span className="tabular text-xs text-ink-500">{stock.symbol}</span>
+                      <Button type="button" variant="ghost" className={`w-full flex-col !items-start !justify-start !border-line-soft !px-3 !py-2 text-left ${isDown ? '' : 'h-32 !gap-1 overflow-hidden'}`}
+                        aria-label={`查看${stock.name}行情与复盘原因`} aria-haspopup="dialog" aria-expanded={stock.symbol === selectedSymbol}
+                        title="查看分时、日线与复盘原因" onClick={() => onSelectStock(stock)}>
+                        <span className="flex w-full shrink-0 items-baseline gap-x-2">
+                          <strong className="truncate text-sm font-semibold text-brand-700">{stock.name}</strong>
+                          <span className="tabular shrink-0 text-xs text-ink-500">{stock.symbol}</span>
                         </span>
                         <span className="text-xs font-normal text-ink-500">
-                          行业 {stock.industry?.trim() || '未分类'} · {seal}
+                          {isDown ? `行业 ${stock.industry?.trim() || '未分类'} · ` : ''}{seal}
                         </span>
-                        {detail?.topics.length ? (
+                        {topics?.length ? (
                           <span className="flex flex-wrap items-center gap-1">
-                            {detail.topics.map(topic => <Tag key={topic} tone="brand">{topic}</Tag>)}
+                            {topics.map(topic => <Tag key={topic} tone="brand">{topic}</Tag>)}
                           </span>
                         ) : matchingContext ? null : <span className="text-xs font-normal text-ink-500">暂无当日题材</span>}
                         {detail?.reason || (!isDown && !matchingContext) ? (
-                          <span className="text-xs font-normal leading-relaxed text-ink-700">
+                          <span className={`text-xs font-normal leading-[1.125rem] text-ink-600 ${isDown ? '' : 'line-clamp-2 w-full'}`}>
                             {detail?.reason ? <><strong>复盘原因</strong> {detail.reason}</> : '暂无当日原因'}
                           </span>
                         ) : null}
                       </Button>
+                      {isDown ? <LimitBoardSource context={context} detail={detail} /> : null}
                     </li>
                   })}
                 </ul>
@@ -468,42 +488,51 @@ function LimitBoardLadder({ snapshot, isDown, context, contextLoading, selectedS
   )
 }
 
-export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnly = false }: {
+export function LimitUpThemeCards({ snapshot, context = null, contextLoading = false, onSelectTheme, firstBoardOnly = false }: {
   snapshot: ShortTermLimitUpBoardSnapshot
-  onSelectIndustry?: (industry: string) => void
+  context?: ShortTermLimitBoardContext | null
+  contextLoading?: boolean
+  onSelectTheme?: (theme: string, stocks: ShortTermLimitUpStock[]) => void
   firstBoardOnly?: boolean
 }) {
   const [page, setPage] = useState(1)
   const scrollRegion = useRef<HTMLDivElement>(null)
-  // The API already sorts stocks by board depth and first seal time; keep that order within each industry.
-  const byIndustry = new Map<string, ShortTermLimitUpBoardSnapshot['stocks']>()
+  // The API already sorts stocks by board depth and first seal time; keep that order within each theme.
+  const byTheme = new Map<string, ShortTermLimitUpBoardSnapshot['stocks']>()
   for (const stock of snapshot.stocks) {
-    const industry = stock.industry?.trim() || '未分类'
-    const group = byIndustry.get(industry)
+    const theme = limitUpTheme(context?.up[stock.symbol])
+    const group = byTheme.get(theme)
     if (group) group.push(stock)
-    else byIndustry.set(industry, [stock])
+    else byTheme.set(theme, [stock])
   }
-  const industryGroups = [...byIndustry.entries()].sort((a, b) => b[1].length - a[1].length)
+  const unconfirmed = limitUpTheme()
+  const pending = byTheme.get(unconfirmed)
+  byTheme.delete(unconfirmed)
+  const themeGroups = [...byTheme.entries()].sort((a, b) => b[1].length - a[1].length)
+  if (pending) themeGroups.push([unconfirmed, pending])
   const pageSize = 6
-  const pageCount = Math.max(1, Math.ceil(industryGroups.length / pageSize))
+  const pageCount = Math.max(1, Math.ceil(themeGroups.length / pageSize))
   const currentPage = Math.min(page, pageCount)
   useEffect(() => { setPage(value => Math.min(value, pageCount)) }, [pageCount])
   useEffect(() => { if (scrollRegion.current) scrollRegion.current.scrollTop = 0 }, [currentPage])
   if (!snapshot.stocks.length) {
     return <p className="flex-1 text-xs leading-relaxed text-ink-500">{firstBoardOnly ? '当前快照暂无首板涨停个股。' : '涨停明细暂无数据。'}</p>
   }
-  const visibleGroups = industryGroups.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  if (contextLoading && !context) {
+    return <p role="status" className="text-xs text-ink-500">正在匹配 {snapshot.tradeDate} 的涨停题材…</p>
+  }
+  const visibleGroups = themeGroups.slice((currentPage - 1) * pageSize, currentPage * pageSize)
 
   return (
-    <section aria-label="涨停行业卡片" className="flex min-h-0 flex-1 flex-col gap-3">
+    <section aria-label="涨停题材卡片" className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-2">
-        <h4 className="text-sm font-semibold text-ink-900">{firstBoardOnly ? '首板涨停' : '涨停明细'} · 行业概览</h4>
-        <span className="text-xs text-ink-400">{industryGroups.length} 个行业 · {snapshot.stocks.length} 只涨停</span>
+        <h4 className="text-sm font-semibold text-ink-900">{firstBoardOnly ? '首板涨停' : '涨停明细'} · 题材概览</h4>
+        <span className="text-xs text-ink-400">{snapshot.tradeDate} · {byTheme.size} 条主线 · {snapshot.stocks.length} 只涨停{pending && ` · ${pending.length} 只待确认`}</span>
       </div>
-      <p className="shrink-0 text-[11px] text-ink-500">按行业涨停家数排序，每卡预览前 3 只；梯队按连续涨停板数统计，与“几天几板”分开。点击卡片查看完整明细。</p>
-      <div ref={scrollRegion} role="region" aria-label="涨停行业滚动区域" tabIndex={0}
+      <p className="shrink-0 text-[11px] text-ink-500">按当日炒作的大题材统计涨停家数，每只股票只计入一条主线。点击卡片查看涨停原因。</p>
+      <div ref={scrollRegion} role="region" aria-label="涨停题材滚动区域" tabIndex={0}
         className="flex min-h-0 flex-1 flex-wrap content-stretch gap-3 overflow-y-auto overscroll-contain rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-300">
-        {visibleGroups.map(([industry, stocks]) => {
+        {visibleGroups.map(([theme, stocks]) => {
           const knownBoards = stocks.map(stock => stock.consecutiveBoards).filter(isKnownBoardCount)
           const maxBoards = knownBoards.length ? Math.max(...knownBoards) : null
           const firstBoards = knownBoards.filter(count => count === 1).length
@@ -511,11 +540,11 @@ export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnl
           const thirdPlusBoards = knownBoards.filter(count => count >= 3).length
           const unknownBoards = stocks.length - knownBoards.length
           return (
-            <button key={industry} type="button" aria-label={`查看${industry}涨停明细`}
-              onClick={() => onSelectIndustry?.(industry)}
+            <button key={theme} type="button" aria-label={`查看${theme}涨停明细`}
+              onClick={() => onSelectTheme?.(theme, stocks)}
               className="group flex min-w-0 flex-[1_1_22rem] flex-col rounded-xl border border-line-soft bg-white p-3 text-left outline-none transition hover:border-brand-300 hover:bg-brand-50/30 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-300">
               <span className="flex items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold text-ink-900" title={industry}>{industry}</span>
+                <span className="min-w-0 truncate text-sm font-semibold text-ink-900" title={theme}>{theme}</span>
                 <Tag tone="warning" className="shrink-0">涨停 {stocks.length} 家</Tag>
               </span>
               <span className="mt-2 grid grid-cols-3 gap-1 text-[11px] text-ink-600">
@@ -555,8 +584,8 @@ export function LimitUpIndustryCards({ snapshot, onSelectIndustry, firstBoardOnl
           )
         })}
       </div>
-      <CardPagination page={currentPage} pageSize={pageSize} total={industryGroups.length} onPageChange={setPage}
-        ariaLabel="涨停行业分页" unit="个行业" />
+      <CardPagination page={currentPage} pageSize={pageSize} total={themeGroups.length} onPageChange={setPage}
+        ariaLabel="涨停题材分页" unit="组" />
     </section>
   )
 }

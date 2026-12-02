@@ -7,12 +7,15 @@ import com.aistock.research.integration.eastmoney.EastMoneyIndexVolumeBar;
 import com.aistock.research.integration.eastmoney.EastMoneyLimitDownPoolEntry;
 import com.aistock.research.integration.eastmoney.EastMoneyLimitUpPoolEntry;
 import com.aistock.research.integration.eastmoney.EastMoneyQuote;
+import com.aistock.research.trading.TradingClockService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -50,7 +53,9 @@ public class ShortTermLimitUpBoardService {
     private static final String UNCLASSIFIED_INDUSTRY = "未分类";
 
     private final EastMoneyClient eastMoneyClient;
+    private final Clock clock;
     private final Map<LocalDate, CachedSnapshot> cache = new ConcurrentHashMap<>();
+    private CachedSnapshot latestSnapshot;
     private CachedBreadth cachedBreadth;
 
     private record CachedSnapshot(ShortTermLimitUpBoardSnapshot snapshot, Instant expiresAt) {
@@ -59,27 +64,60 @@ public class ShortTermLimitUpBoardService {
     private record CachedBreadth(ShortTermMarketBreadth snapshot, Instant expiresAt) {
     }
 
+    @Autowired
     public ShortTermLimitUpBoardService(EastMoneyClient eastMoneyClient) {
+        this(eastMoneyClient, Clock.system(CHINA_MARKET_ZONE));
+    }
+
+    ShortTermLimitUpBoardService(EastMoneyClient eastMoneyClient, Clock clock) {
         this.eastMoneyClient = eastMoneyClient;
+        this.clock = clock;
     }
 
     public ShortTermLimitUpBoardSnapshot snapshot(LocalDate date) {
-        LocalDate tradeDate = date == null ? LocalDate.now(CHINA_MARKET_ZONE) : date;
-        Instant now = Instant.now();
-        CachedSnapshot cached = cache.get(tradeDate);
-        if (cached != null && now.isBefore(cached.expiresAt())) {
-            return cached.snapshot();
+        if (date == null) {
+            synchronized (cache) {
+                return latestSnapshot();
+            }
         }
-        ShortTermLimitUpBoardSnapshot snapshot = fetchSnapshot(tradeDate);
-        cache.put(tradeDate, new CachedSnapshot(snapshot, now.plusSeconds(SNAPSHOT_TTL_SECONDS)));
-        return snapshot;
+        return loadDate(date, false).snapshot();
+    }
+
+    private CachedSnapshot loadDate(LocalDate date, boolean refreshUnavailable) {
+        return cache.compute(date, (day, existing) -> {
+            if (existing != null && clock.instant().isBefore(existing.expiresAt())
+                    && (!refreshUnavailable || existing.snapshot().available())) return existing;
+            ShortTermLimitUpBoardSnapshot board = fetchSnapshot(day);
+            return new CachedSnapshot(board, clock.instant().plusSeconds(SNAPSHOT_TTL_SECONDS));
+        });
+    }
+
+    private ShortTermLimitUpBoardSnapshot latestSnapshot() {
+        Instant now = clock.instant();
+        if (latestSnapshot != null && now.isBefore(latestSnapshot.expiresAt())) return latestSnapshot.snapshot();
+        var marketTime = now.atZone(CHINA_MARKET_ZONE);
+        LocalDate today = marketTime.toLocalDate();
+        LocalDate published;
+        try {
+            published = eastMoneyClient.fetchLatestLimitPoolDate(today);
+        } catch (RuntimeException failure) {
+            logger.warn("无法确认涨停池最新交易日，按日期独立读取各板池：{}", rootMessage(failure));
+            TradingClockService calendar = new TradingClockService(clock);
+            LocalDate expected = calendar.isMarketClosedDay(today)
+                    || marketTime.toLocalTime().isBefore(TradingClockService.OPEN_CALL_END)
+                    ? calendar.previousTradingDay(today) : today;
+            latestSnapshot = loadDate(expected, false);
+            return latestSnapshot.snapshot();
+        }
+        latestSnapshot = loadDate(published, true);
+        return latestSnapshot.snapshot();
     }
 
     /** 题材详情只读取现有的新鲜快照，不为交集统计触发整张情绪看板取数。 */
     public ShortTermLimitUpBoardSnapshot cachedSnapshot(LocalDate date) {
         if (date == null) return null;
         CachedSnapshot cached = cache.get(date);
-        return cached != null && Instant.now().isBefore(cached.expiresAt()) ? cached.snapshot() : null;
+        return cached != null && clock.instant().isBefore(cached.expiresAt()) ? cached.snapshot() : null;
     }
 
     public ShortTermLimitUpIndustrySnapshot industrySnapshot(String industry, LocalDate date) {
@@ -192,7 +230,7 @@ public class ShortTermLimitUpBoardService {
      */
     public Optional<ShortTermLimitUpSentiment> currentPulse() {
         try {
-            ShortTermLimitUpBoardSnapshot snapshot = snapshot(null);
+            ShortTermLimitUpBoardSnapshot snapshot = snapshot(LocalDate.now(CHINA_MARKET_ZONE));
             return snapshot.available() ? Optional.ofNullable(snapshot.sentiment()) : Optional.empty();
         } catch (Exception exception) {
             logger.warn("涨停池情绪脉冲不可用，市场状态判定回落到涨跌幅近似：{}", rootMessage(exception));
@@ -201,7 +239,7 @@ public class ShortTermLimitUpBoardService {
     }
 
     private ShortTermLimitUpBoardSnapshot fetchSnapshot(LocalDate tradeDate) {
-        Instant fetchedAt = Instant.now();
+        Instant fetchedAt = clock.instant();
         List<EastMoneyLimitUpPoolEntry> limitUpEntries;
         String limitUpUnavailableReason = null;
         try {

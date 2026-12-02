@@ -721,6 +721,35 @@ class EastMoneyClientTest {
     }
 
     @Test
+    void latestBoardDateFollowsThePublishedSessionOnTradingDaysAndOverWeekends() {
+        LocalDate friday = LocalDate.parse("2026-11-27");
+        EastMoneyClient poolClient = new EastMoneyClient(null, objectMapper, null) {
+            @Override
+            String fetchBodyWithCurl(String url, Exception failure, String referer) {
+                assertThat(url).contains("getTopicZTPool", "&pagesize=1&");
+                return "{\"data\":{\"qdate\":20261127,\"pool\":[]}}";
+            }
+        };
+        assertThat(poolClient.fetchLatestLimitPoolDate(friday)).isEqualTo(friday);
+        assertThat(poolClient.fetchLatestLimitPoolDate(friday.plusDays(2))).isEqualTo(friday);
+        assertThatThrownBy(() -> poolClient.fetchLatestLimitPoolDate(friday.minusDays(1)))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void dateFilteredPoolsRespectTheLatestPublishedTradeDateWithoutRelabelingHistory() throws Exception {
+        JsonNode source = objectMapper.readTree("""
+                {"qdate":20261201,"pool":[{"c":"002197"}]}
+                """);
+        assertThat(client.poolForDate(source, LocalDate.parse("2026-12-01")).size()).isOne();
+        assertThat(client.poolForDate(source, LocalDate.parse("2026-11-27")).size()).isOne();
+        assertThatThrownBy(() -> client.poolForDate(source, LocalDate.parse("2026-12-02")))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("2026-12-01");
+        assertThatThrownBy(() -> client.poolForDate(objectMapper.readTree("{\"pool\":[]}"),
+                LocalDate.parse("2026-12-01"))).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void shouldBuildLimitPoolUrlWithTradeDateAndSort() {
         assertThat(client.limitPoolUrl("getTopicZTPool", LocalDate.of(2026, 8, 21), "fbt:asc"))
                 .contains("getTopicZTPool")

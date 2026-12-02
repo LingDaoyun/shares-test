@@ -9,15 +9,12 @@ import { Button } from '../ui/Button'
 import { Loader } from '../ui/Loader'
 import { StockKlineButton } from './StockKlineButton'
 
-export function LeaderCatchUpPanel({ industry, tradeDate, sealedStocks, initialLeaderSymbol = '', onLeaderSymbolChange, restoreAnchorFocus = false }: {
-  industry: string
+export function LeaderCatchUpPanel({ tradeDate, sealedStocks }: {
   tradeDate: string
   sealedStocks: ShortTermLimitUpStock[]
-  initialLeaderSymbol?: string
-  onLeaderSymbolChange?: (symbol: string) => void
-  restoreAnchorFocus?: boolean
 }) {
-  const [leaderSymbol, setLeaderSymbol] = useState(initialLeaderSymbol)
+  const [leaderSymbol, setLeaderSymbol] = useState('')
+  const industry = sealedStocks.find(stock => stock.symbol === leaderSymbol)?.industry?.trim() || '未分类'
   const [boardCode, setBoardCode] = useState('')
   const [relatedBoards, setRelatedBoards] = useState<ShortTermRelatedBoard[]>([])
   const [snapshot, setSnapshot] = useState<ShortTermCatchUpSnapshot | null>(null)
@@ -61,19 +58,17 @@ export function LeaderCatchUpPanel({ industry, tradeDate, sealedStocks, initialL
       <div>
         <h3 className="text-sm font-semibold text-ink-900">关联补涨观察 · 中位优先</h3>
         <p className="mt-1 text-xs leading-relaxed text-ink-500">
-          选择本行业已封板股票作为观察锚点，再选择供应商确认的共同板块。锚点不代表已确认的龙头；所属板块可能包含行业、概念或指数，归属不能证明事件受益或资金转移。
+          选择该组已封板股票作为观察锚点，再选择供应商确认的共同板块。锚点不代表已确认的龙头；所属板块可能包含行业、概念或指数，归属不能证明事件受益或资金转移。
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex min-w-[190px] flex-1 flex-col gap-1 text-xs text-ink-600">
           已封板锚点
           <select className="rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink-900 focus:outline-none focus:ring-2 focus:ring-brand-200"
-            autoFocus={restoreAnchorFocus}
             aria-label="已封板锚点" value={leaderSymbol} onChange={event => {
               setLeaderSymbol(event.target.value); setBoardCode(''); setRelatedBoards([]); setSnapshot(null); setError(null); setLoading(false)
-              onLeaderSymbolChange?.(event.target.value)
             }}>
-            <option value="">{sealedStocks.length ? '请选择封板锚点' : '当前行业无可选封板锚点'}</option>
+            <option value="">{sealedStocks.length ? '请选择封板锚点' : '当前分组无可选封板锚点'}</option>
             {sealedStocks.map(stock => <option key={stock.symbol} value={stock.symbol}>{stock.name} · {stock.symbol}</option>)}
           </select>
         </label>

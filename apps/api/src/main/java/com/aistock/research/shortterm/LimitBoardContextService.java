@@ -15,9 +15,13 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.StreamSupport;
 
 @Service
@@ -26,15 +30,20 @@ public class LimitBoardContextService {
     private static final String SOURCE_URL = "https://daytrading.monster/api-docs/chinastock-anomaly";
     private static final String API_URL = "https://daytrading.monster/api/chinastock-anomaly";
     private static final int MAX_REASON_LENGTH = 128;
+    private static final String REVIEW_SOURCE = "天天涨停";
 
     private final ObjectMapper mapper;
     private final JsonFactory jsonFactory;
     private final ShortTermLimitUpBoardService boardService;
+    private final LimitUpReasonPool reasonPool;
+    private final DailyLimitUpReview review;
     private final Map<LocalDate, Cached> cache = new ConcurrentHashMap<>();
 
-    public LimitBoardContextService(ObjectMapper mapper, ShortTermLimitUpBoardService boardService) {
+    public LimitBoardContextService(ObjectMapper mapper, ShortTermLimitUpBoardService boardService, DailyLimitUpReview review) {
         this.mapper = mapper;
         this.boardService = boardService;
+        this.reasonPool = new LimitUpReasonPool(mapper);
+        this.review = review;
         this.jsonFactory = mapper.getFactory().copy().setStreamReadConstraints(
                 StreamReadConstraints.builder().maxDocumentLength(2 * 1024 * 1024).build());
     }
@@ -53,19 +62,67 @@ public class LimitBoardContextService {
     }
 
     private Load fetch(LocalDate date, ShortTermLimitUpBoardSnapshot board) {
+        Set<String> up = new HashSet<>();
+        Set<String> down = new HashSet<>();
+        board.stocks().forEach(stock -> up.add(stock.symbol()));
+        board.limitDownStocks().forEach(stock -> down.add(stock.symbol()));
+        var poolRows = supplement(up, 12, () -> reasonPool.fetch(date, up));
+        var reviewRows = supplement(up, 35, () -> review.fetch(date, up));
+        Load legacy = fetchAnomalies(date, up, down);
+        var merged = combine(legacy.snapshot(), poolRows.join(), reviewRows.join(), up);
+        return new Load(merged, legacy.complete() || (!up.isEmpty() && merged.up().keySet().containsAll(up)));
+    }
+
+    private static <T> CompletableFuture<Map<String, T>> supplement(Set<String> symbols, int timeoutSeconds,
+                                                                    Supplier<Map<String, T>> fetch) {
+        if (symbols.isEmpty()) return CompletableFuture.completedFuture(Map.of());
+        return CompletableFuture.supplyAsync(fetch)
+                .completeOnTimeout(Map.of(), timeoutSeconds, TimeUnit.SECONDS).exceptionally(failure -> Map.of());
+    }
+
+    static LimitBoardContextSnapshot combine(LimitBoardContextSnapshot original, Map<String, LimitUpReasonPool.Row> pool,
+                                             Map<String, DailyLimitUpReview.Entry> reviews, Set<String> upSymbols) {
+        Map<String, Context> up = new HashMap<>();
+        for (String symbol : upSymbols) {
+            Context old = original.up().get(symbol);
+            var row = pool.get(symbol);
+            var review = reviews.get(symbol);
+            if (old == null && row == null && review == null) continue;
+            // Preserve the anomaly explanation; the pool supplies keywords, the daily review supplies a dated theme.
+            Context base = old;
+            if (row != null && (old == null || old.topics().isEmpty())) {
+                base = new Context(row.topics(), null, null, LimitUpReasonPool.SOURCE, row.url());
+            }
+            if (base == null) base = new Context(List.of(), null, null, REVIEW_SOURCE, review.url());
+            boolean hasOriginalReason = old != null && old.reason() != null;
+            String reason = hasOriginalReason ? old.reason() : review == null ? null : review.reason();
+            String fullReason = hasOriginalReason ? old.fullReason() : review == null ? null : review.fullReason();
+            String reasonSource = hasOriginalReason ? old.reasonSource() : reason == null ? null : REVIEW_SOURCE;
+            String reasonUrl = hasOriginalReason ? old.reasonSourceUrl() : reason == null ? null : review.url();
+            up.put(symbol, new Context(base.topics(), reason, fullReason, base.source(), base.sourceUrl(),
+                    review == null ? null : review.theme(), review == null ? null : REVIEW_SOURCE,
+                    review == null ? null : review.url(), reasonSource, reasonUrl));
+        }
+        // Existing clients can still follow one representative source. New clients use the per-field attribution.
+        var representative = up.values().stream().filter(row -> LimitUpReasonPool.SOURCE.equals(row.source())).findFirst()
+                .or(() -> up.values().stream().findFirst());
+        if (original.up().isEmpty() && original.down().isEmpty() && representative.isPresent()) {
+            var row = representative.get();
+            return new LimitBoardContextSnapshot(original.tradeDate(), row.source(), row.sourceUrl(), up, original.down());
+        }
+        return new LimitBoardContextSnapshot(original.tradeDate(), original.source(), original.sourceUrl(), up, original.down());
+    }
+
+    private Load fetchAnomalies(LocalDate date, Set<String> up, Set<String> down) {
         Process process;
         try {
             // The public response contains large unrelated sections. Stream only the needed analysis rows.
-            process = new ProcessBuilder("curl", "-fsS", "--compressed", "--connect-timeout", "5", "--max-time", "38", API_URL)
+            process = new ProcessBuilder("curl", "-fsS", "--compressed", "--connect-timeout", "4", "--max-time", "10", API_URL)
                     .redirectError(ProcessBuilder.Redirect.DISCARD).start();
         } catch (IOException failure) {
             return new Load(empty(date), false);
         }
         try (InputStream input = process.getInputStream()) {
-            Set<String> up = new HashSet<>();
-            Set<String> down = new HashSet<>();
-            board.stocks().forEach(stock -> up.add(stock.symbol()));
-            board.limitDownStocks().forEach(stock -> down.add(stock.symbol()));
             return read(input, date, up, down);
         } catch (IOException failure) {
             return new Load(empty(date), false);
@@ -139,10 +196,11 @@ public class LimitBoardContextService {
             if (pool == null) continue;
             var topics = StreamSupport.stream(row.path("keywords").spliterator(), false).filter(JsonNode::isTextual).map(JsonNode::asText)
                     .map(String::strip).filter(topic -> !topic.isBlank()).distinct().limit(6).toList();
-            String reason = excerpt(row.path("analysis").asText());
+            String fullReason = LimitBoardContextSnapshot.reasonText(row.path("analysis").asText(""));
+            String reason = fullReason == null ? null : excerpt(fullReason);
             if (topics.isEmpty() && reason == null) continue;
 
-            Context context = new Context(topics, reason);
+            Context context = new Context(topics, reason, fullReason, SOURCE, SOURCE_URL);
             if (tag.equals("涨停") || tag.equals("跌停")) {
                 pool.put(symbol, context);
                 if (!topics.isEmpty() && reason != null) {

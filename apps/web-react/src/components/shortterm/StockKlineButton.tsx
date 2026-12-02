@@ -16,23 +16,27 @@ export interface StockKlineSelection {
   symbol: string
   name: string
   tradeDate: string
+  review?: { reason: string | null; theme?: string; loading?: boolean }
 }
 
-export function StockKlineButton({ symbol, name, tradeDate }: StockKlineSelection) {
+export function StockKlineButton({ symbol, name, tradeDate, review, className = '' }: StockKlineSelection & { className?: string }) {
   const [open, setOpen] = useState(false)
 
   return <>
-    <Button type="button" variant="ghost" className="px-2 py-1 text-xs"
+    <Button type="button" variant="ghost" className={`shrink-0 whitespace-nowrap px-2 py-1 text-xs ${className}`}
       aria-label={`查看${name}分时和日线`} aria-haspopup="dialog" aria-expanded={open}
       onClick={() => setOpen(true)}>
       分时 / 日线
     </Button>
-    {open ? <StockKlineDialog symbol={symbol} name={name} tradeDate={tradeDate} onClose={() => setOpen(false)} /> : null}
+    {open ? <StockKlineDialog symbol={symbol} name={name} tradeDate={tradeDate} review={review} onClose={() => setOpen(false)} /> : null}
   </>
 }
 
-export function StockKlineDialog({ symbol, name, tradeDate, onClose }: StockKlineSelection & { onClose: () => void }) {
-  const [kind, setKind] = useState<ChartKind>('intraday')
+export function StockKlineDialog({ symbol, name, tradeDate, review, onClose }: StockKlineSelection & {
+  onClose: () => void
+}) {
+  const [selected, setKind] = useState<ChartKind | 'review'>('intraday')
+  const kind = selected === 'review' && !review ? 'intraday' : selected
 
   return (
     <DetailOverlay open title={`${name} · ${symbol} · 行情图`}
@@ -43,8 +47,17 @@ export function StockKlineDialog({ symbol, name, tradeDate, onClose }: StockKlin
             aria-pressed={kind === 'intraday'} onClick={() => setKind('intraday')}>分时</Button>
           <Button type="button" variant={kind === 'daily' ? 'primary' : 'secondary'}
             aria-pressed={kind === 'daily'} onClick={() => setKind('daily')}>日线</Button>
+          {review ? <Button type="button" variant={kind === 'review' ? 'primary' : 'secondary'}
+            aria-pressed={kind === 'review'} onClick={() => setKind('review')}>复盘原因</Button> : null}
         </div>
-        <StockChartContent key={`${symbol}:${kind}`} symbol={symbol} kind={kind} observationDate={tradeDate} />
+        {kind === 'review' ? (
+          <section aria-label="复盘原因" aria-busy={Boolean(review?.loading)} className="space-y-3">
+            {review?.theme ? <p className="text-xs text-ink-500">当日主线 <strong className="text-ink-900">{review.theme}</strong></p> : null}
+            {review?.reason?.trim()
+              ? <p className="whitespace-pre-wrap break-words text-sm leading-7 text-ink-900">{review.reason}</p>
+              : review?.loading ? <Loader text="正在获取当日复盘原因" /> : <Empty text="暂无当日复盘原因" />}
+          </section>
+        ) : <StockChartContent key={`${symbol}:${kind}`} symbol={symbol} kind={kind} observationDate={tradeDate} />}
       </div>
     </DetailOverlay>
   )

@@ -1694,6 +1694,14 @@ export interface ShortTermLimitDownStock {
 export interface ShortTermLimitBoardStockContext {
   topics: string[]
   reason: string | null
+  fullReason?: string | null
+  source?: string | null
+  sourceUrl?: string | null
+  primaryTheme?: string | null
+  themeSource?: string | null
+  themeSourceUrl?: string | null
+  reasonSource?: string | null
+  reasonSourceUrl?: string | null
 }
 
 export interface ShortTermLimitBoardContext {

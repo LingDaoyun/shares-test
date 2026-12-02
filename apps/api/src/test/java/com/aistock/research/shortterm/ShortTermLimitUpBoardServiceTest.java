@@ -6,11 +6,16 @@ import com.aistock.research.integration.eastmoney.EastMoneyIndexVolumeBar;
 import com.aistock.research.integration.eastmoney.EastMoneyLimitDownPoolEntry;
 import com.aistock.research.integration.eastmoney.EastMoneyLimitUpPoolEntry;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -24,6 +29,76 @@ import static org.mockito.Mockito.verifyNoInteractions;
 class ShortTermLimitUpBoardServiceTest {
 
     private static final LocalDate TRADE_DATE = LocalDate.parse("2026-08-21");
+    private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
+
+    @ParameterizedTest
+    @CsvSource({
+            "2026-12-01T23:29:00Z, 2026-12-01",
+            "2026-12-02T01:25:00Z, 2026-12-02",
+            "2026-11-29T02:00:00Z, 2026-11-27",
+            "2026-10-06T02:00:00Z, 2026-09-30"
+    })
+    void metadataFailureStillReadsTheExpectedSessionAndValidatesEachPool(Instant now, LocalDate expected) {
+        Clock clock = Clock.fixed(now, SHANGHAI);
+        EastMoneyClient client = mock(EastMoneyClient.class);
+        when(client.fetchLatestLimitPoolDate(LocalDate.now(clock))).thenThrow(new IllegalStateException("超时"));
+        when(client.fetchLimitUpPool(expected)).thenReturn(List.of(entry("600001", "甲股", "半导体", 1, "09:30:00")));
+        ShortTermLimitUpBoardSnapshot board = new ShortTermLimitUpBoardService(client, clock).snapshot(null);
+        assertThat(board.tradeDate()).isEqualTo(expected);
+        assertThat(board.available()).isTrue();
+    }
+
+    @Test
+    void newlyPublishedSessionReplacesTheEarlierUnavailableSnapshotForThatDay() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-02T01:25:00Z"), SHANGHAI);
+        LocalDate today = LocalDate.now(clock);
+        EastMoneyClient client = mock(EastMoneyClient.class);
+        when(client.fetchLimitUpPool(today)).thenThrow(new IllegalStateException("尚未发布"))
+                .thenReturn(List.of(entry("600001", "甲股", "半导体", 1, "09:25:00")));
+        when(client.fetchLatestLimitPoolDate(today)).thenReturn(today);
+        ShortTermLimitUpBoardService service = new ShortTermLimitUpBoardService(client, clock);
+        assertThat(service.snapshot(today).available()).isFalse();
+        assertThat(service.snapshot(null).available()).isTrue();
+        assertThat(service.cachedSnapshot(today).available()).isTrue();
+    }
+
+    @Test
+    void contextCacheKeepsTheCompletedBoardForOneMinuteThenExpires() {
+        var time = new AtomicReference<>(Instant.parse("2026-12-02T01:25:00Z"));
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenAnswer(ignored -> time.get());
+        EastMoneyClient client = mock(EastMoneyClient.class);
+        when(client.fetchLimitUpPool(TRADE_DATE)).thenAnswer(ignored -> {
+            time.updateAndGet(instant -> instant.plusSeconds(40));
+            return List.of(entry("600001", "甲股", "半导体", 1, "09:25:00"));
+        });
+        ShortTermLimitUpBoardService service = new ShortTermLimitUpBoardService(client, clock);
+        var board = service.snapshot(TRADE_DATE);
+        time.updateAndGet(instant -> instant.plusSeconds(59));
+        assertThat(service.cachedSnapshot(TRADE_DATE)).isSameAs(board);
+        time.updateAndGet(instant -> instant.plusSeconds(1));
+        assertThat(service.cachedSnapshot(TRADE_DATE)).isNull();
+    }
+
+    @Test
+    void defaultBoardUsesLatestPublishedTradingDateAndCachesItForContext() {
+        EastMoneyClient client = mock(EastMoneyClient.class);
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        LocalDate published = today.minusDays(3);
+        when(client.fetchLatestLimitPoolDate(today)).thenReturn(published);
+        when(client.fetchLimitUpPool(published)).thenReturn(List.of(entry("600001", "甲股", "半导体", 1, "09:30:00")));
+        ShortTermLimitUpBoardService service = new ShortTermLimitUpBoardService(client);
+
+        ShortTermLimitUpBoardSnapshot snapshot = service.snapshot(null);
+        assertThat(snapshot.tradeDate()).isEqualTo(published);
+        assertThat(snapshot.available()).isTrue();
+        assertThat(service.cachedSnapshot(today)).isNull();
+        assertThat(service.cachedSnapshot(published)).isSameAs(snapshot);
+        clearInvocations(client);
+        assertThat(service.snapshot(null)).isSameAs(snapshot);
+        assertThat(service.snapshot(published)).isSameAs(snapshot);
+        verifyNoInteractions(client);
+    }
 
     @Test
     void themeLookupOnlyReadsAnExistingSnapshotWithoutSourceRequests() {

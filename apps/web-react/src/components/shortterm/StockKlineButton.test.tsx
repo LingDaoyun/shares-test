@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchStockDaily, fetchStockIntraday } from '../../api/client'
 import type { StockDailySnapshot, StockIntradaySnapshot } from '../../types'
-import { StockKlineButton } from './StockKlineButton'
+import { StockKlineButton, StockKlineDialog } from './StockKlineButton'
 
 vi.mock('../../api/client', () => ({ fetchStockDaily: vi.fn(), fetchStockIntraday: vi.fn() }))
 
@@ -43,11 +43,50 @@ describe('StockKlineButton', () => {
   async function open() {
     await act(async () => { host.querySelector<HTMLButtonElement>('button')!.click() })
   }
+  async function renderDialog(review?: { reason: string | null; theme?: string; loading?: boolean }) {
+    await act(async () => {
+      root.render(<StockKlineDialog symbol="600001" name="观察样本" tradeDate="2026-10-22" review={review} onClose={() => {}} />)
+    })
+  }
+  it('opens on intraday and shows the complete dated review only in its optional tab', async () => {
+    const reason = '市场复盘第一段。\n\n公告披露了第二段依据。'
+    await renderDialog({ reason, theme: '国产算力' })
+    expect(document.querySelector('[aria-label="分时行情"]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain(reason)
+    await click('复盘原因')
+    const section = document.querySelector('section[aria-label="复盘原因"]')!
+    expect(section.textContent).toContain('国产算力')
+    expect(section.textContent).toContain(reason)
+    expect(section.querySelector('a')).toBeNull()
+    expect(document.body.textContent).toContain('观察样本 · 600001')
+    expect(document.body.textContent).toContain('看板 / 观察日 2026-10-22')
+    expect(fetchStockDaily).not.toHaveBeenCalled()
+    await click('日线')
+    expect(document.querySelector('[aria-label="日线行情"]')).not.toBeNull()
+    await click('复盘原因')
+    expect(document.body.textContent).toContain(reason)
+    await click('分时')
+    expect(document.querySelector('[aria-label="分时行情"]')).not.toBeNull()
+  })
+  it('updates the open review from loading to unavailable or ready without a chart request', async () => {
+    await renderDialog({ reason: null, loading: true })
+    await click('复盘原因')
+    expect(document.querySelector('section[aria-label="复盘原因"]')?.getAttribute('aria-busy')).toBe('true')
+    await renderDialog({ reason: null })
+    expect(document.body.textContent).toContain('暂无当日复盘原因')
+    await renderDialog({ reason: '当日补充的原因' })
+    expect(document.body.textContent).toContain('当日补充的原因')
+    expect(fetchStockIntraday).toHaveBeenCalledTimes(1)
+    await renderDialog()
+    expect(document.querySelector('[aria-label="分时行情"]')).not.toBeNull()
+    expect(document.body.textContent).not.toContain('复盘原因')
+  })
   it('loads only the selected chart and distinguishes source dates from the observation date', async () => {
     await render()
     expect(fetchStockIntraday).not.toHaveBeenCalled()
     expect(fetchStockDaily).not.toHaveBeenCalled()
     await open()
+    expect(document.body.textContent).not.toContain('复盘原因')
     expect(fetchStockIntraday).toHaveBeenCalledWith('600001')
     expect(fetchStockDaily).not.toHaveBeenCalled()
     expect(document.body.textContent).toContain('看板 / 观察日 2026-10-22')

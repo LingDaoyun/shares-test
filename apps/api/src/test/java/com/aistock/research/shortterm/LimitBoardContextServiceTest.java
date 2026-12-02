@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,7 +29,40 @@ class LimitBoardContextServiceTest {
             """;
 
     private final LimitBoardContextService service = new LimitBoardContextService(
-            new ObjectMapper(), mock(ShortTermLimitUpBoardService.class));
+            new ObjectMapper(), mock(ShortTermLimitUpBoardService.class), mock(DailyLimitUpReview.class));
+
+    @Test
+    void combinesDateMatchedPoolReasonsAndExplicitReviewThemesOnlyForTheRequestedStocks() throws Exception {
+        String json = """
+                {"status_code":0,"data":{"date":"20261119","page":{"count":1,"page":1},"info":[
+                  {"code":"600156","reason_type":"算力租赁+重组推进+湖南国资"},
+                  {"code":"000999","reason_type":"机器人"}]}}
+                """;
+        var symbols = Set.of("600156", "603000");
+        var ths = new LimitUpReasonPool(new ObjectMapper());
+        assertThat(ths.readPage(new ObjectMapper().readTree(json), DATE.plusDays(1), 1, symbols)).isEmpty();
+        var page = ths.readPage(new ObjectMapper().readTree(json), DATE, 1, symbols).orElseThrow();
+        assertThat(page.rows()).containsOnlyKeys("600156");
+        var review = new DailyLimitUpReview.Entry("国产算力", "公司拟收购易信科技。", "公司拟收购易信科技。\n交易仍在审核中。",
+                "https://oka.bino.cc/code?date=2026-11-19");
+        var old = read(SOURCE.replace("2026-11-19", "2026-11-20"), symbols, Set.of()).snapshot();
+        var result = LimitBoardContextService.combine(old, page.rows(), Map.of("600156", review), symbols);
+        var detail = result.up().get("600156");
+        assertThat(detail.topics()).containsExactly("算力租赁", "重组推进", "湖南国资");
+        assertThat(detail.primaryTheme()).isEqualTo("国产算力");
+        assertThat(detail.reason()).isEqualTo("公司拟收购易信科技。");
+        assertThat(detail.fullReason()).isEqualTo("公司拟收购易信科技。\n交易仍在审核中。");
+        assertThat(detail.themeSourceUrl()).isEqualTo(review.url());
+        assertThat(detail.reasonSourceUrl()).isEqualTo(review.url());
+        assertThat(detail.sourceUrl()).contains("date=20261119");
+        assertThat(result.up()).doesNotContainKey("603000");
+
+        var existing = read(SOURCE, symbols, Set.of("603366")).snapshot();
+        var joined = LimitBoardContextService.combine(existing, page.rows(), Map.of("600156", review), symbols);
+        assertThat(joined.up().get("600156").reason()).isEqualTo(existing.up().get("600156").reason());
+        assertThat(joined.up().get("600156").fullReason()).isEqualTo("1、公司拟收购易信科技，布局智算中心。\n2、纺织主业继续经营。");
+        assertThat(joined.down()).isEqualTo(existing.down());
+    }
 
     @Test
     void joinsPublishedContextByTradingDayTickerAndDirectionWithExactBoardTagsTakingPriority() {
@@ -41,6 +75,13 @@ class LimitBoardContextServiceTest {
         assertThat(result.snapshot().up().get("600156").reason()).isEqualTo("公司拟收购易信科技，布局智算中心。");
         assertThat(result.snapshot().down()).containsOnlyKeys("000002", "603366");
         assertThat(result.snapshot().down().get("603366").topics()).containsExactly("股价异常波动", "高管减持");
+    }
+
+    @Test
+    void retainsDirectionalAnalysisParagraphsAndDropsOnlyEditorialBoilerplate() {
+        var result = read(SOURCE.replace("2、纺织主业继续经营。", "2、纺织主业继续经营。\\n（免责声明：本文仅供参考。）"), Set.of(), Set.of());
+        assertThat(result.snapshot().up().get("600156").fullReason()).isEqualTo("1、公司拟收购易信科技，布局智算中心。\n2、纺织主业继续经营。");
+        assertThat(result.snapshot().down().get("603366").fullReason()).isEqualTo("1、公司发布异动公告。");
     }
 
     @Test

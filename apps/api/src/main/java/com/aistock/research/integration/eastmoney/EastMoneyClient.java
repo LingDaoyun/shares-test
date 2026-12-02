@@ -1086,12 +1086,17 @@ public class EastMoneyClient {
         return List.copyOf(snapshots);
     }
 
+    public LocalDate fetchLatestLimitPoolDate(LocalDate today) {
+        String url = limitPoolUrl("getTopicZTPool", today, "fbt:asc", 1);
+        LocalDate latest = latestPoolDate(fetchPoolData(url));
+        if (latest.isAfter(today)) throw new IllegalStateException("涨停池来源交易日晚于当前日期：" + latest);
+        return latest;
+    }
+
     public List<EastMoneyLimitUpPoolEntry> fetchLimitUpPool(LocalDate date) {
         String url = limitPoolUrl("getTopicZTPool", date, "fbt:asc");
         try {
-            JsonNode pool = objectMapper.readTree(fetchBodyWithCurl(url, null, "https://quote.eastmoney.com/"))
-                    .path("data")
-                    .path("pool");
+            JsonNode pool = poolForDate(fetchPoolData(url), date);
             return readLimitUpPoolEntries(pool);
         } catch (Exception exception) {
             throw new IllegalStateException("东方财富涨停池数据获取失败", exception);
@@ -1101,9 +1106,7 @@ public class EastMoneyClient {
     public List<EastMoneyBrokenBoardPoolEntry> fetchBrokenBoardPool(LocalDate date) {
         String url = limitPoolUrl("getTopicZBPool", date, "fbt:asc");
         try {
-            JsonNode pool = objectMapper.readTree(fetchBodyWithCurl(url, null, "https://quote.eastmoney.com/"))
-                    .path("data")
-                    .path("pool");
+            JsonNode pool = poolForDate(fetchPoolData(url), date);
             return readBrokenBoardPoolEntries(pool);
         } catch (Exception exception) {
             throw new IllegalStateException("东方财富炸板池数据获取失败", exception);
@@ -1113,22 +1116,48 @@ public class EastMoneyClient {
     public List<EastMoneyLimitDownPoolEntry> fetchLimitDownPool(LocalDate date) {
         String url = limitPoolUrl("getTopicDTPool", date, "fund:asc");
         try {
-            JsonNode pool = objectMapper.readTree(fetchBodyWithCurl(url, null, "https://quote.eastmoney.com/"))
-                    .path("data")
-                    .path("pool");
+            JsonNode pool = poolForDate(fetchPoolData(url), date);
             return readLimitDownPoolEntries(pool);
         } catch (Exception exception) {
             throw new IllegalStateException("东方财富跌停池数据获取失败", exception);
         }
     }
 
+    private JsonNode fetchPoolData(String url) {
+        try {
+            return objectMapper.readTree(fetchBodyWithCurl(url, null, "https://quote.eastmoney.com/")).path("data");
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException("无法解析东方财富板池数据", failure);
+        }
+    }
+
+    private LocalDate latestPoolDate(JsonNode data) {
+        try {
+            return LocalDate.parse(data.path("qdate").asText(), DateTimeFormatter.BASIC_ISO_DATE);
+        } catch (DateTimeException failure) {
+            throw new IllegalStateException("板池缺少有效的最新交易日", failure);
+        }
+    }
+
+    JsonNode poolForDate(JsonNode data, LocalDate requested) {
+        // qdate is the latest published session even when the request selects older historical rows.
+        LocalDate latest = latestPoolDate(data);
+        LocalDate date = requested == null ? LocalDate.now(CHINA_MARKET_ZONE) : requested;
+        if (date.isAfter(latest)) throw new IllegalStateException("板池最新交易日为 " + latest + "，尚无 " + date + " 的数据");
+        return data.path("pool");
+    }
+
     String limitPoolUrl(String topic, LocalDate date, String sort) {
+        return limitPoolUrl(topic, date, sort, 10000);
+    }
+
+    private String limitPoolUrl(String topic, LocalDate date, String sort, int pageSize) {
         LocalDate safeDate = date == null ? LocalDate.now(CHINA_MARKET_ZONE) : date;
         return "https://push2ex.eastmoney.com/" + topic
                 + "?ut=7eea3edcaed734bea9cbfc24409ed989"
                 + "&dpt=wz.ztzt"
                 + "&Pageindex=0"
-                + "&pagesize=10000"
+                + "&pagesize=" + pageSize
                 + "&sort=" + encodeQueryValue(sort)
                 + "&date=" + safeDate.format(DateTimeFormatter.BASIC_ISO_DATE);
     }

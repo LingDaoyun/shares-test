@@ -103,7 +103,7 @@ describe('App home routes and navigation', () => {
     expectHome()
   })
 
-  it('opens the descending consecutive-board ladder and switches to the industry view using the same snapshot', async () => {
+  it('opens the descending consecutive-board ladder and switches to the theme view using the same snapshot', async () => {
     const stock: ShortTermLimitUpStock = {
       symbol: '600001', name: '首板样本', industry: '半导体', latestPrice: 11, changePercent: 10,
       amount: 100000000, turnoverRate: 2, consecutiveBoards: 1, statDays: 5, statBoards: 3,
@@ -129,12 +129,12 @@ describe('App home routes and navigation', () => {
       .toEqual(['10 板', '3 板', '首板', '连板未知'])
     expect(Array.from(ladder!.querySelectorAll('ul'), list => Array.from(list.querySelectorAll('li strong'), name => name.textContent)))
       .toEqual([['最高板样本', '同高度样本'], ['三板样本'], ['首板样本'], ['连板缺失样本']])
-    expect(host.querySelector('section[aria-label="涨停行业卡片"]')).toBeNull()
+    expect(host.querySelector('section[aria-label="涨停题材卡片"]')).toBeNull()
 
-    await act(async () => { button('行业涨停').click() })
-    expect(button('行业涨停').getAttribute('aria-pressed')).toBe('true')
+    await act(async () => { button('题材涨停').click() })
+    expect(button('题材涨停').getAttribute('aria-pressed')).toBe('true')
     expect(host.querySelector('section[aria-label="龙榜"]')).toBeNull()
-    expect(host.querySelector('button[aria-label="查看半导体涨停明细"]')).not.toBeNull()
+    expect(host.querySelector('button[aria-label="查看题材待确认涨停明细"]')).not.toBeNull()
 
     await act(async () => { button('龙榜').click() })
     expect(host.querySelector('section[aria-label="龙榜"]')).not.toBeNull()

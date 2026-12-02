@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { ShortTermLimitUpBoardSnapshot, ShortTermMarketBreadth } from '../../types'
-import { LimitUpBoardDetail, LimitUpIndustryCards } from './LimitUpBoardPanel'
+import { LimitUpBoardDetail, LimitUpThemeCards } from './LimitUpBoardPanel'
 
 const snapshot: ShortTermLimitUpBoardSnapshot = {
   tradeDate: '2026-08-21',
@@ -138,8 +138,14 @@ describe('Market breadth timing', () => {
   })
 })
 
-describe('LimitUpIndustryCards', () => {
-  it('shows industry cards by count with only three stock previews in server order', () => {
+function contextFor(stocks: ShortTermLimitUpBoardSnapshot['stocks'], themes: string[]) {
+  return { tradeDate: snapshot.tradeDate, source: '当日复盘', sourceUrl: '', down: {}, up: Object.fromEntries(
+    stocks.flatMap((stock, i) => themes[i] ? [[stock.symbol, { primaryTheme: themes[i], topics: [themes[i]], reason: null }]] : [])
+  ) }
+}
+
+describe('LimitUpThemeCards', () => {
+  it('shows theme cards by count with only three stock previews in server order', () => {
     const stocks = [
       { ...snapshot.stocks[0], symbol: '600001', name: '饰品高标', industry: '饰品', consecutiveBoards: 6 },
       { ...snapshot.stocks[0], symbol: '600002', name: '芯片高标', industry: ' 半导体 ', consecutiveBoards: 4, firstSealTime: '10:00:00' },
@@ -153,20 +159,21 @@ describe('LimitUpIndustryCards', () => {
     Object.freeze(stocks)
     const container = document.createElement('div')
     container.innerHTML = renderToStaticMarkup(
-      <LimitUpIndustryCards snapshot={{ ...snapshot, stocks, industryStats: [] }} />
+      <LimitUpThemeCards snapshot={{ ...snapshot, stocks, industryStats: [] }}
+        context={contextFor(stocks, ['黄金', '国产算力', '', '国产算力', '国产算力', '', '国产算力'])} />
     )
 
     expect(container.querySelector('table')).toBeNull()
-    const groups = Array.from(container.querySelectorAll('section[aria-label="涨停行业卡片"] button[aria-label$="涨停明细"]'))
+    const groups = Array.from(container.querySelectorAll('section[aria-label="涨停题材卡片"] button[aria-label$="涨停明细"]'))
     expect(groups).toHaveLength(3)
     const expectedGroups = [
-      { industry: '半导体', count: 4, rows: ['芯片高标', '芯片早封', '芯片晚封'] },
-      { industry: '未分类', count: 2, rows: ['未知高标', '未知首板'] },
-      { industry: '饰品', count: 1, rows: ['饰品高标'] },
+      { theme: '国产算力', count: 4, rows: ['芯片高标', '芯片早封', '芯片晚封'] },
+      { theme: '资源材料', count: 1, rows: ['饰品高标'] },
+      { theme: '题材待确认', count: 2, rows: ['未知高标', '未知首板'] },
     ]
     groups.forEach((group, index) => {
       const expected = expectedGroups[index]
-      expect(group.getAttribute('aria-label')).toBe(`查看${expected.industry}涨停明细`)
+      expect(group.getAttribute('aria-label')).toBe(`查看${expected.theme}涨停明细`)
       expect(group.textContent).toContain(`涨停 ${expected.count} 家`)
       const positions = expected.rows.map(name => group.textContent!.indexOf(name))
       expect(positions.every(position => position >= 0)).toBe(true)
@@ -177,19 +184,20 @@ describe('LimitUpIndustryCards', () => {
     expect(container.textContent).not.toContain('芯片缺时')
   })
 
-  it('shows the first six industries in stable order when counts tie', () => {
-    const stocks = Array.from({ length: 9 }, (_, index) => ({
-      ...snapshot.stocks[0], symbol: `60000${index}`, industry: `行业${index}`,
+  it('shows the first six themes in stable order when counts tie', () => {
+    const themes = ['大消费', '国产算力', '机器人', '科技硬件', '能源与电池', '农业', '医药生物', '资源材料', '商业航天']
+    const stocks = themes.map((_, index) => ({
+      ...snapshot.stocks[0], symbol: `60000${index}`, industry: '纺织制造',
     }))
     const container = document.createElement('div')
     container.innerHTML = renderToStaticMarkup(
-      <LimitUpIndustryCards snapshot={{ ...snapshot, stocks }} />
+      <LimitUpThemeCards snapshot={{ ...snapshot, stocks }} context={contextFor(stocks, themes)} />
     )
-    const cards = Array.from(container.querySelectorAll('section[aria-label="涨停行业卡片"] button[aria-label$="涨停明细"]'))
+    const cards = Array.from(container.querySelectorAll('section[aria-label="涨停题材卡片"] button[aria-label$="涨停明细"]'))
     expect(cards.map(card => card.getAttribute('aria-label'))).toEqual(
-      stocks.slice(0, 6).map(stock => `查看${stock.industry}涨停明细`)
+      themes.slice(0, 6).map(theme => `查看${theme}涨停明细`)
     )
-    expect(container.querySelector('[aria-label="涨停行业分页"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="涨停题材分页"]')).not.toBeNull()
   })
 
   it('counts consecutive-board tiers independently of multi-day statistics and labels unknown values', () => {
@@ -200,7 +208,7 @@ describe('LimitUpIndustryCards', () => {
     }))
     const container = document.createElement('div')
     container.innerHTML = renderToStaticMarkup(
-      <LimitUpIndustryCards snapshot={{ ...snapshot, stocks }} />
+      <LimitUpThemeCards snapshot={{ ...snapshot, stocks }} />
     )
     const card = container.querySelector('button')!
 
@@ -218,7 +226,7 @@ describe('LimitUpIndustryCards', () => {
   it('keeps the maximum unknown when every consecutive-board count is invalid', () => {
     const container = document.createElement('div')
     container.innerHTML = renderToStaticMarkup(
-      <LimitUpIndustryCards snapshot={{ ...snapshot, stocks: [{
+      <LimitUpThemeCards snapshot={{ ...snapshot, stocks: [{
         ...snapshot.stocks[0], consecutiveBoards: 0, statDays: 0, statBoards: 0,
       }] }} />
     )
@@ -269,7 +277,7 @@ describe('LimitUpBoardDetail', () => {
     expect(html).toContain('显著缩量 -10.18%')
     expect(html).toContain('今日两市成交额')
     expect(html).toContain('18792.64 亿')
-    expect(html).not.toContain('涨停行业卡片')
+    expect(html).not.toContain('涨停题材卡片')
     expect(html).not.toContain('深中华A')
     expect(html).toContain('快照口径')
   })
