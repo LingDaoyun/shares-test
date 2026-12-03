@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { API_BASE_URL } from './base'
 import type {
   FiveDayAttestation,
   FiveDayHistory,
@@ -9,7 +10,7 @@ import type {
   FiveDayTradeSchedule
 } from '../types/fiveDay'
 
-const http = axios.create({ baseURL: '/api/five-day', timeout: 120000 })
+const http = axios.create({ baseURL: `${API_BASE_URL}/five-day`, timeout: 120000 })
 
 export function fetchFiveDaySnapshot(scope: FiveDayScope) {
   return http.get<FiveDaySnapshot>('/snapshot', { params: { ...scope, strategy: scope.strategy ?? 'v1' } }).then((response) => response.data)

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { API_BASE_URL } from './base'
 import type { ShortTermCatchUpFollowUpObservation, ShortTermCatchUpFollowUpSnapshot, ShortTermCatchUpSnapshot } from '../types/shortTermCatchUp'
 import type {
   BacktestReport,
@@ -55,7 +56,7 @@ import type {
 } from '../types'
 
 const http = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE_URL,
   timeout: 120000
 })
 

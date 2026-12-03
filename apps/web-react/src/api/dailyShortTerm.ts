@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { API_BASE_URL } from './base'
 import type { ShortTermReport } from '../types'
 
 export interface UpperShadowCandidate {
@@ -51,16 +52,16 @@ export interface ShortTermDailySnapshot {
 }
 
 export async function fetchDailyShortTermSnapshot(): Promise<ShortTermDailySnapshot> {
-  const response = await axios.get<ShortTermDailySnapshot>('/api/short-term/daily-scan/latest', { timeout: 15000 })
+  const response = await axios.get<ShortTermDailySnapshot>(`${API_BASE_URL}/short-term/daily-scan/latest`, { timeout: 15000 })
   return response.data
 }
 
 export async function fetchShortTermResultCache(): Promise<ShortTermDailySnapshot> {
-  const response = await axios.get<ShortTermDailySnapshot>('/api/short-term/daily-scan/result-cache', { timeout: 15000 })
+  const response = await axios.get<ShortTermDailySnapshot>(`${API_BASE_URL}/short-term/daily-scan/result-cache`, { timeout: 15000 })
   return response.data
 }
 
 export async function retryDailyShortTermSnapshot(): Promise<ShortTermDailySnapshot> {
-  const response = await axios.post<ShortTermDailySnapshot>('/api/short-term/daily-scan/retry', undefined, { timeout: 15000 })
+  const response = await axios.post<ShortTermDailySnapshot>(`${API_BASE_URL}/short-term/daily-scan/retry`, undefined, { timeout: 15000 })
   return response.data
 }

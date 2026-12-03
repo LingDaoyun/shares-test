@@ -9,6 +9,7 @@ interface DetailOverlayProps {
   children: ReactNode
   onClose: () => void
   initialFocusRef?: RefObject<HTMLElement>
+  fixedHeight?: boolean
 }
 
 const FOCUSABLE_SELECTOR = [
@@ -66,7 +67,8 @@ export function DetailOverlay({
   subtitle,
   children,
   onClose,
-  initialFocusRef
+  initialFocusRef,
+  fixedHeight = false
 }: DetailOverlayProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
@@ -134,7 +136,7 @@ export function DetailOverlay({
         aria-labelledby={titleId}
         aria-describedby={subtitle ? subtitleId : undefined}
         tabIndex={-1}
-        className="flex max-h-[92dvh] w-full max-w-[1180px] flex-col overflow-hidden rounded-xl border border-line bg-white shadow-float outline-none sm:max-h-[88dvh]"
+        className={`flex max-h-[92dvh] w-full max-w-[1180px] flex-col overflow-hidden rounded-xl border border-line bg-white shadow-float outline-none sm:max-h-[88dvh]${fixedHeight ? ' h-full' : ''}`}
         onKeyDown={handleKeyDown}
       >
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line-soft bg-white px-4 py-3 sm:px-5 sm:py-4">
@@ -152,7 +154,7 @@ export function DetailOverlay({
             <X className="h-4 w-4" />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5">
+        <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5${fixedHeight ? ' [scrollbar-gutter:stable]' : ''}`}>
           {children}
         </div>
       </div>

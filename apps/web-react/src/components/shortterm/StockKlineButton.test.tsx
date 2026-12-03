@@ -48,6 +48,19 @@ describe('StockKlineButton', () => {
       root.render(<StockKlineDialog symbol="600001" name="观察样本" tradeDate="2026-10-22" review={review} onClose={() => {}} />)
     })
   }
+  it('reserves the full dialog height from the first loading state', async () => {
+    let resolve!: (value: StockIntradaySnapshot) => void
+    vi.mocked(fetchStockIntraday).mockReturnValue(new Promise(done => { resolve = done }))
+    await renderDialog()
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(document.querySelector('[aria-label="分时行情"]')?.getAttribute('aria-busy')).toBe('true')
+    expect(dialog.classList.contains('h-full')).toBe(true)
+
+    await act(async () => { resolve(intraday) })
+    expect(document.querySelector('[aria-label="分时行情"]')?.getAttribute('aria-busy')).toBe('false')
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog)
+    expect(dialog.classList.contains('h-full')).toBe(true)
+  })
   it('opens on intraday and shows the complete dated review only in its optional tab', async () => {
     const reason = '市场复盘第一段。\n\n公告披露了第二段依据。'
     await renderDialog({ reason, theme: '国产算力' })

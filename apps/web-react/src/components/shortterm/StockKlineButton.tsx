@@ -39,7 +39,7 @@ export function StockKlineDialog({ symbol, name, tradeDate, review, onClose }: S
   const kind = selected === 'review' && !review ? 'intraday' : selected
 
   return (
-    <DetailOverlay open title={`${name} · ${symbol} · 行情图`}
+    <DetailOverlay open fixedHeight title={`${name} · ${symbol} · 行情图`}
       subtitle={`看板 / 观察日 ${tradeDate}`} onClose={onClose}>
       <div className="space-y-4">
         <div role="group" aria-label="行情类型" className="flex gap-2">

@@ -1,4 +1,5 @@
 import type { ShortTermLimitBoardContext, ShortTermLimitBoardStockContext } from '../../types'
+import { tonghuashunLimitUpTheme } from './limitUpTheme'
 
 export function LimitBoardSource({ context, detail }: {
   context: ShortTermLimitBoardContext | null
@@ -7,8 +8,10 @@ export function LimitBoardSource({ context, detail }: {
   if (!detail || !context) return null
   const url = detail.sourceUrl || context.sourceUrl
   const name = detail.source || context.source
+  const officialTheme = tonghuashunLimitUpTheme(detail)
   const references = [
-    { label: '题材归属', show: detail.primaryTheme, name: detail.themeSource || name, url: detail.themeSourceUrl || url },
+    { label: '题材归属', show: officialTheme || detail.primaryTheme,
+      name: officialTheme ? name : detail.themeSource || name, url: officialTheme ? url : detail.themeSourceUrl || url },
     { label: '复盘关键词', show: detail.topics.length, name, url },
     { label: '涨停原因', show: detail.reason, name: detail.reasonSource || name, url: detail.reasonSourceUrl || url }
   ]

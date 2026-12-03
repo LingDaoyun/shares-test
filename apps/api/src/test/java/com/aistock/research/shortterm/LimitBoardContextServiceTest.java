@@ -65,6 +65,27 @@ class LimitBoardContextServiceTest {
     }
 
     @Test
+    void prefersDirectTonghuashunTopicsWhileKeepingTheOriginalReason() {
+        String symbol = "002261";
+        String poolUrl = "https://data.10jqka.com.cn/pool";
+        var anomaly = new LimitBoardContextSnapshot.Context(List.of("机器人"), "当日解读。", "当日完整解读。",
+                "异动解读", "https://example.com/anomaly");
+        var original = new LimitBoardContextSnapshot(DATE, anomaly.source(), anomaly.sourceUrl(), Map.of(symbol, anomaly), Map.of());
+        var official = new LimitUpReasonPool.Row(List.of("华为昇腾", "算力", "机器人"), poolUrl);
+        var review = new DailyLimitUpReview.Entry("机器人", "另一份解读。", "另一份完整解读。", "https://example.com/review");
+
+        var detail = LimitBoardContextService.combine(original, Map.of(symbol, official), Map.of(symbol, review), Set.of(symbol))
+                .up().get(symbol);
+
+        assertThat(detail.topics()).containsExactly("华为昇腾", "算力", "机器人");
+        assertThat(detail.source()).isEqualTo(LimitUpReasonPool.SOURCE);
+        assertThat(detail.sourceUrl()).isEqualTo(poolUrl);
+        assertThat(detail.primaryTheme()).isEqualTo(review.theme());
+        assertThat(detail.fullReason()).isEqualTo(anomaly.fullReason());
+        assertThat(detail.reasonSourceUrl()).isEqualTo(anomaly.sourceUrl());
+    }
+
+    @Test
     void joinsPublishedContextByTradingDayTickerAndDirectionWithExactBoardTagsTakingPriority() {
         var result = read(SOURCE, Set.of(), Set.of());
 

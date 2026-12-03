@@ -88,9 +88,9 @@ public class LimitBoardContextService {
             var row = pool.get(symbol);
             var review = reviews.get(symbol);
             if (old == null && row == null && review == null) continue;
-            // Preserve the anomaly explanation; the pool supplies keywords, the daily review supplies a dated theme.
+            // Use the direct pool for ordered keywords and keep the explanation's own source.
             Context base = old;
-            if (row != null && (old == null || old.topics().isEmpty())) {
+            if (row != null) {
                 base = new Context(row.topics(), null, null, LimitUpReasonPool.SOURCE, row.url());
             }
             if (base == null) base = new Context(List.of(), null, null, REVIEW_SOURCE, review.url());

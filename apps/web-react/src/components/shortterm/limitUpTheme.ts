@@ -44,10 +44,19 @@ function mainTheme(label?: string): string | undefined {
 
 const nonThemes = /^(?:涨停|大涨|首板|连板|一字板|换手板|反包板|股价异动|股价异常波动|暂无题材|暂无|其他|未知|无|未分类|[-—]+|\d+(?:天\d+)?板)$/
 
+function leadTopicTheme(topics?: readonly string[]): string | undefined {
+  const lead = topics?.map(topic => topic.trim()).find(topic => topic && !nonThemes.test(topic))
+  return mainTheme(lead)
+}
+
+export function tonghuashunLimitUpTheme(context?: ShortTermLimitBoardStockContext): string | undefined {
+  return context?.source === '同花顺涨停池' ? leadTopicTheme(context.topics) : undefined
+}
+
 export function limitUpTheme(context?: ShortTermLimitBoardStockContext): string {
+  const officialTheme = tonghuashunLimitUpTheme(context)
+  if (officialTheme) return officialTheme
   const reviewed = context?.primaryTheme?.trim()
-  const family = mainTheme(reviewed)
-  if (family) return family
-  const lead = context?.topics.map(topic => topic.trim()).find(topic => topic && !nonThemes.test(topic))
-  return mainTheme(lead) ?? (reviewed === '公告利好' || reviewed === '公告' ? '事件驱动' : '题材待确认')
+  return mainTheme(reviewed) ?? leadTopicTheme(context?.topics)
+    ?? (reviewed === '公告利好' || reviewed === '公告' ? '事件驱动' : '题材待确认')
 }

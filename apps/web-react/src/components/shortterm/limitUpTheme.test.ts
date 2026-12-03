@@ -18,6 +18,13 @@ describe('limitUpTheme', () => {
     expect(limitUpTheme({ topics: ['乳品包装设备', '饮料'], reason: null })).not.toBe('大消费')
   })
 
+  it('uses the leading Tonghuashun catalyst before a conflicting daily review theme', () => {
+    const context = { source: '同花顺涨停池', primaryTheme: '机器人', reason: null }
+    expect(limitUpTheme({ ...context, topics: ['涨停', '华为昇腾', '算力', '机器人'] })).toBe('国产算力')
+    expect(limitUpTheme({ ...context, topics: ['机器人', '华为昇腾'] })).toBe('机器人')
+    expect(limitUpTheme({ ...context, topics: ['新厂投产', '华为昇腾'] })).toBe('机器人')
+  })
+
   it.each([
     ['先进封装', '科技硬件'], ['MLCC离型膜', '科技硬件'], ['合成生物', '医药生物'],
     ['创新药', '医药生物'], ['地下管网', '地产基建'], ['锌锰电池', '能源与电池'],
